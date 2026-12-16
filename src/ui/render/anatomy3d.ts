@@ -27,6 +27,7 @@ import { Beams, Poly } from "./beams3d.ts";
 import { bodyPoint, buildProfile, Gaze, jawAngle, wallX } from "./profile.ts";
 import { faceHandles, type FaceView, type ViewFlags } from "./anatomy.ts";
 import { Expression } from "./expression.ts";
+import { ghostColors } from "../../companion/colors.ts";
 
 type Table = readonly (readonly [number, number])[];
 type V3 = [number, number, number];
@@ -949,11 +950,12 @@ export class Anatomy3D {
     // ---- the fixed and jaw-carried structures, each as bright as `drawing` has it
     // (with `pop` the features' width is set apart from their brightness: bright enough to widen them would wash their colours to white)
     const d = this.drawing, pop = d.parts?.pop, widen = pop ?? Math.min(1.35, 1 + 0.45 * Math.max(0, d.features - 1));
+const ghost = ghostColors();
     B.fade = d.fade;
     for (const g of rest.fixed) {
       const feature = g.kind === "feature";
       B.gain = feature ? d.features : g.kind === "bone" ? d.bone : g.kind === "outer" ? (d.parts?.ears ?? 1) : g.kind === "brain" ? (d.parts?.brain ?? d.inner) : g.kind === "spine" ? (d.parts?.spine ?? d.inner) : d.inner;
-      const color = feature && d.features > 1 ? V.blue : g.color;
+      const color = g.kind === "brain" ? ghost.blueMid : feature && d.features > 1 ? V.blue : g.color;
       for (const l of g.lines) B.line(l, l.length / 3, color, feature ? g.width * widen : g.width, { alpha: g.alpha, hot: g.hot });
     }
     B.gain = d.bone;
