@@ -17,6 +17,7 @@ import { V } from "../colors.ts";
 import { engine } from "../../audio/AudioEngine.ts";
 import { inPlugin } from "../../audio/pluginBridge.ts";
 import { companionSpeak } from "../../companion/voice.ts";
+import { CompanionChat } from "../../companion/CompanionChat.tsx";
 
 const EXAMPLES: Record<Lang, string[]> = {
   en: ["Hello. Can you hear me?", "She sells sea shells by the sea shore.", "Every sound here is air moving through a throat.", "The quick brown fox jumps over the lazy dog."],
@@ -245,6 +246,7 @@ Companion Test
           Text is IPA
         </Chip>
       </ActionBar>
+{!inPlugin && <CompanionChat />}
       <Screen className="s-say" label="What to say">
         <div className={`say${inPlugin ? " say-lined" : ""}`}>
           <div className="say-row">
