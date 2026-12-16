@@ -18,6 +18,7 @@ import { beam, beamPts, chaikin, dot, handle, label, ring, seg, type Pt } from "
 import { buildProfile, Gaze, jawFn, VIEW, type Profile } from "./profile.ts";
 import { drawReadouts, type Slot } from "./readouts.ts";
 import { Expression } from "./expression.ts";
+import { ghostColors } from "../../companion/colors.ts";
 
 export type { Slot } from "./readouts.ts";
 
@@ -245,13 +246,14 @@ export class AnatomyRenderer {
   ): void {
     this.clock += opts.dt;
     const G = this.geometry(model, f, a);
+const ghost = ghostColors();
     const pts = (v: Vec[]) => v.map((p) => this.P(p));
     const line = (v: Vec[], color: string, w: number, o: { alpha?: number; hot?: boolean; close?: boolean } = {}) => beamPts(ctx, pts(v), color, w, o);
 
     // deep structures, dim blue
     line(G.inset, V.blueDim, 0.9, { alpha: 0.9 });
     line(G.skull, V.blueDim, 0.9, { close: true });
-    line(G.brain, V.blueMid, 1.1, { close: true });
+    line(G.brain, ghost.blueMid, 1.1, { close: true });
     line(G.sulcus, V.blueDim, 0.9);
     line(G.eye, V.blueMid, 1.1);
     const k = model.tract.scale;
