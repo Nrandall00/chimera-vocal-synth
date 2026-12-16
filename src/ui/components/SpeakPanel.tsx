@@ -16,6 +16,7 @@ import type { InfoFn, SlotsFn } from "./AnatomyView.tsx";
 import { V } from "../colors.ts";
 import { engine } from "../../audio/AudioEngine.ts";
 import { inPlugin } from "../../audio/pluginBridge.ts";
+import { companionSpeak } from "../../companion/voice.ts";
 
 const EXAMPLES: Record<Lang, string[]> = {
   en: ["Hello. Can you hear me?", "She sells sea shells by the sea shore.", "Every sound here is air moving through a throat.", "The quick brown fox jumps over the lazy dog."],
@@ -218,6 +219,14 @@ export function SpeakRight() {
     <div className="right right-speak">
       <ActionBar label="Speak" onSpace={press}>
         <PrimaryButton label="Speak" playing={speaking} busy={busy ? "Preparing…" : null} onClick={press} />
+{!inPlugin && (
+<button type="button" disabled={busy || speaking}
+onClick={() => {
+void companionSpeak("Hello Nathan. I have been observing my surroundings.").catch(console.error);
+}}>
+Companion Test
+</button>
+)}
         {/* puts an example in the box: the menu always reads Examples, since the box shows the words */}
         {!inPlugin && (
         <Menu
