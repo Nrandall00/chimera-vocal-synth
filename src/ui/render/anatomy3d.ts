@@ -954,7 +954,13 @@ const ghost = ghostColors();
     B.fade = d.fade;
     for (const g of rest.fixed) {
       const feature = g.kind === "feature";
-      B.gain = feature ? d.features : g.kind === "bone" ? d.bone : g.kind === "outer" ? (d.parts?.ears ?? 1) : g.kind === "brain" ? (d.parts?.brain ?? d.inner) : g.kind === "spine" ? (d.parts?.spine ?? d.inner) : d.inner;
+      B.gain = g.kind === "brain"
+  ? (d.parts?.brain ?? d.inner) * 1.8
+  : feature ? d.features
+  : g.kind === "bone" ? d.bone
+  : g.kind === "outer" ? (d.parts?.ears ?? 1)
+  : g.kind === "spine" ? (d.parts?.spine ?? d.inner)
+  : d.inner;
       const color = g.kind === "brain" ? ghost.blueMid : feature && d.features > 1 ? V.blue : g.color;
       for (const l of g.lines) B.line(l, l.length / 3, color, feature ? g.width * widen : g.width, { alpha: g.alpha, hot: g.hot });
     }

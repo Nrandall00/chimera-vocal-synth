@@ -79,6 +79,23 @@ export function AnatomyView3D(props: { slots?: SlotsFn; info?: InfoFn; showForma
     gl.outputColorSpace = THREE.LinearSRGBColorSpace;
     gl.setClearColor(0x000000, 1);
     const r = new Anatomy3D();
+if (!feedRef.current && useStore.getState().mode === "speak") {
+  r.drawing = {
+    ...r.drawing,
+    inner: 1.15,
+    bone: 1.1,
+    outline: 1.25,
+    shell: 0.8,
+    features: 1.15,
+    parts: {
+      brain: 1.5,
+      skull: 1.1,
+      spine: 0.75,
+      ears: 0.8,
+      pop: 1.1,
+    },
+  };
+}
     r.centred = !readoutsRef.current;
     r.facing = feedRef.current?.facing ?? 1;
     const glow = new Glow();
