@@ -1,8 +1,22 @@
 import { useState } from "react";
 import { askCompanion } from "./brain.ts";
 import { companionSpeak } from "./voice.ts";
+import { useCompanionExpression } from "./expression.ts";
+import { speakingNow } from "../ui/speech.ts";
 
+async function waitForSpeech(): Promise<void> {
+  const deadline = Date.now() + 30000;
+
+  while (Date.now() < deadline) {
+    if (!speakingNow()) return;
+
+    await new Promise<void>((resolve) =>
+      setTimeout(resolve, 100)
+    );
+  }
+}
 export function CompanionChat() {
+const companionState = useCompanionExpression((s) => s.state);
   const [message, setMessage] = useState("");
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
@@ -13,6 +27,7 @@ export function CompanionChat() {
     if (!text || busy) return;
 
     setBusy(true);
+useCompanionExpression.getState().setState("thinking");
     setError("");
     setReply("");
 
@@ -24,12 +39,15 @@ export function CompanionChat() {
       }
 
       setReply(response);
+useCompanionExpression.getState().setState("speaking");
       await companionSpeak(response);
+await waitForSpeech();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Something went wrong."
       );
     } finally {
+useCompanionExpression.getState().setState("idle");
       setBusy(false);
     }
   }
@@ -37,6 +55,7 @@ export function CompanionChat() {
   return (
     <div style={{ padding: "12px", border: "1px solid #555", marginTop: "12px" }}>
       <h3>Companion Chat</h3>
+<p>Current state: <strong>{companionState}</strong></p>
 
       <textarea
         value={message}
