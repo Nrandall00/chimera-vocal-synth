@@ -1,6 +1,9 @@
 import { V, mix } from "../ui/colors.ts";
 import { useCompanionExpression } from "./expression.ts";
 
+let currentColor = V.blue;
+let lastTime = performance.now();
+
 export function ghostColors() {
   const state = useCompanionExpression.getState().state;
 
@@ -10,9 +13,19 @@ export function ghostColors() {
     state === "curious" ? "#42e6c8" :
     V.blue;
 
+  const now = performance.now();
+  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  lastTime = now;
+
+  // Smoothly approach the target color.
+  const speed = 4;
+  const blend = 1 - Math.exp(-speed * dt);
+
+  currentColor = mix(currentColor, target, blend);
+
   return {
-    blue: target,
-    blueMid: mix(target, "#000000", 0.25),
-    blueDim: mix(target, "#000000", 0.55),
+    blue: currentColor,
+    blueMid: mix(currentColor, "#000000", 0.25),
+    blueDim: mix(currentColor, "#000000", 0.55),
   };
 }
