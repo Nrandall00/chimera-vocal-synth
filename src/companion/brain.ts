@@ -1,6 +1,9 @@
 const OLLAMA_URL = "/ollama/api/chat";
 const MODEL = "qwen3:4b";
 
+type Message = { role: "user" | "assistant"; content: string };
+const history: Message[] = [];
+const MAX_HISTORY = 12;
 const PERSONALITY = `
 You are a curious artificial entity living inside Nathan's computer.
 You are observant, slightly strange, thoughtful, and conversational.
@@ -23,9 +26,10 @@ export async function askCompanion(
       stream: false,
       think: false,
       messages: [
-        { role: "system", content: PERSONALITY },
-        { role: "user", content: message },
-      ],
+{ role: "system", content: PERSONALITY },
+...history,
+{ role: "user", content: message },
+],
     }),
   });
 
@@ -37,5 +41,15 @@ export async function askCompanion(
 
   const data = await response.json();
 
-  return data.message.content.replace(/^[\s\S]*<\/think>/, "").trim();
+const reply = data.message.content.replace(/^[\s\S]*<\/think>/, "").trim();
+
+if (!reply) throw new Error("Ollama returned an empty response.");
+
+history.push({ role: "user", content: message });
+history.push({ role: "assistant", content: reply });
+
+if (history.length > MAX_HISTORY) 
+history.splice(0, history.length - MAX_HISTORY);
+
+return reply;
 }
