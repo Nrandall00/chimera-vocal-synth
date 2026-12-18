@@ -33,6 +33,40 @@ export function MemoryPanel() {
     deleteMemory(id);
     refresh();
   }
+    function exportMemories() {
+    const keys = [
+      "ghost-conversation-history",
+      "ghost-long-term-memory",
+      "ghost-pending-memories",
+    ];
+
+    const backup = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      storage: Object.fromEntries(
+        keys.map((key) => [key, localStorage.getItem(key)])
+      ),
+    };
+
+    const blob = new Blob(
+      [JSON.stringify(backup, null, 2)],
+      { type: "application/json" }
+    );
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = `Ghost-Memories-${new Date()
+      .toISOString()
+      .slice(0, 10)}.json`;
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   return (
     <div style={{
@@ -103,6 +137,15 @@ export function MemoryPanel() {
           <button type="button" onClick={refresh}>
             Refresh Memories
           </button>
+          
+                    <button
+            type="button"
+            onClick={exportMemories}
+            style={{ marginLeft: 8 }}
+          >
+            Export Memories
+          </button>
+
         </div>
       )}
     </div>
