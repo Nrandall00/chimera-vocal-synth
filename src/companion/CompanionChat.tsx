@@ -3,6 +3,7 @@ import { askCompanion } from "./brain.ts";
 import { companionSpeak } from "./voice.ts";
 import { useCompanionExpression } from "./expression.ts";
 import { speakingNow } from "../ui/speech.ts";
+import { MemoryPanel } from "./MemoryPanel.tsx";
 
 async function waitForSpeech(): Promise<void> {
   const deadline = Date.now() + 30000;
@@ -75,6 +76,8 @@ useCompanionExpression.getState().setState("idle");
 
       {reply && <p><strong>Companion:</strong> {reply}</p>}
       {error && <p style={{ color: "salmon" }}>{error}</p>}
+
+      <MemoryPanel />
     </div>
   );
 }
