@@ -1,9 +1,47 @@
 const OLLAMA_URL = "/ollama/api/chat";
 const MODEL = "qwen3:4b";
 
-type Message = { role: "user" | "assistant"; content: string };
-const history: Message[] = [];
+type Message = {
+  role: "user" | "assistant";
+  content: string;
+};
+
 const MAX_HISTORY = 12;
+const MEMORY_KEY = "ghost-conversation-history";
+
+function loadHistory(): Message[] {
+  try {
+    const saved = localStorage.getItem(MEMORY_KEY);
+
+    if (!saved) return [];
+
+    const parsed: unknown = JSON.parse(saved);
+
+    if (!Array.isArray(parsed)) return [];
+
+    return parsed
+      .filter(
+        (item): item is Message =>
+          typeof item === "object" &&
+          item !== null &&
+          (item.role === "user" || item.role === "assistant") &&
+          typeof item.content === "string"
+      )
+      .slice(-MAX_HISTORY);
+  } catch {
+    return [];
+  }
+}
+
+const history: Message[] = loadHistory();
+
+function saveHistory(): void {
+  try {
+    localStorage.setItem(MEMORY_KEY, JSON.stringify(history));
+  } catch {
+    console.warn("Ghost could not save conversation history.");
+  }
+}
 const PERSONALITY = `
 Your name is Ghost.
 
@@ -98,8 +136,11 @@ if (!reply) throw new Error("Ollama returned an empty response.");
 history.push({ role: "user", content: message });
 history.push({ role: "assistant", content: reply });
 
-if (history.length > MAX_HISTORY) 
-history.splice(0, history.length - MAX_HISTORY);
+if (history.length > MAX_HISTORY) {
+  history.splice(0, history.length - MAX_HISTORY);
+}
+
+saveHistory();
 
 return reply;
 }
