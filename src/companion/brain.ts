@@ -1,4 +1,5 @@
 import { getMemories, addMemory } from "./memory";
+import { evaluateMemory } from "./memoryEvaluator";
 const OLLAMA_URL = "/ollama/api/chat";
 const MODEL = "qwen3:4b";
 
@@ -187,4 +188,18 @@ if (history.length > MAX_HISTORY) {
 saveHistory();
 
 return reply;
+}
+export async function testMemoryEvaluator(
+  message: string
+): Promise<string | null> {
+  const suggestion = await evaluateMemory(message);
+
+  console.log("Ghost memory suggestion:", suggestion);
+
+  return suggestion;
+}
+if (import.meta.env.DEV) {
+  Object.assign(window, {
+    testGhostMemory: testMemoryEvaluator,
+  });
 }
