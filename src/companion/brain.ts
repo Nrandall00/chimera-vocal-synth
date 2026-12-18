@@ -1,5 +1,11 @@
 import { getMemories, addMemory } from "./memory";
 import { evaluateMemory } from "./memoryEvaluator";
+import {
+  suggestMemory,
+  getPendingMemories,
+  approveMemory,
+  rejectMemory,
+} from "./pendingMemories";
 const OLLAMA_URL = "/ollama/api/chat";
 const MODEL = "qwen3:4b";
 
@@ -194,12 +200,22 @@ export async function testMemoryEvaluator(
 ): Promise<string | null> {
   const suggestion = await evaluateMemory(message);
 
-  console.log("Ghost memory suggestion:", suggestion);
+  if (suggestion) {
+    const pending = suggestMemory(suggestion);
+
+    console.log("Ghost proposed memory:", pending);
+  } else {
+    console.log("Ghost found nothing worth remembering.");
+  }
 
   return suggestion;
 }
 if (import.meta.env.DEV) {
   Object.assign(window, {
     testGhostMemory: testMemoryEvaluator,
+    suggestGhostMemory: suggestMemory,
+    getGhostPendingMemories: getPendingMemories,
+    approveGhostMemory: approveMemory,
+    rejectGhostMemory: rejectMemory,
   });
 }
