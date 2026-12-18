@@ -1,3 +1,4 @@
+import { getMemories, addMemory } from "./memory";
 const OLLAMA_URL = "/ollama/api/chat";
 const MODEL = "qwen3:4b";
 
@@ -7,6 +8,23 @@ type Message = {
 };
 
 const MAX_HISTORY = 12;
+function getMemoryContext(): string {
+  const memories = getMemories();
+
+  if (memories.length === 0) {
+    return "";
+  }
+
+  return `
+KNOWN MEMORIES ABOUT NATHAN:
+${memories.map((memory) => `- ${memory.content}`).join("\n")}
+
+Use these memories naturally when relevant.
+Do not mention them unnecessarily.
+Do not invent memories or claim to remember things
+that are not listed.
+`;
+}
 const MEMORY_KEY = "ghost-conversation-history";
 
 function loadHistory(): Message[] {
@@ -103,7 +121,19 @@ Do not use emojis, markdown formatting, or stage directions.
 
 export async function askCompanion(
   message: string
-): Promise<string> {
+): Promise<string> {  const memoryMatch = message.match(
+    /^(?:ghost,\s*)?remember (?:that\s+)?(.+)$/i
+  );
+
+  if (memoryMatch) {
+    const fact = memoryMatch[1].trim();
+
+    if (fact) {
+      addMemory(fact, "explicit");
+
+      return `I'll remember that, Nathan.`;
+    }
+  }
   const response = await fetch(OLLAMA_URL, {
     method: "POST",
     headers: {
@@ -114,7 +144,10 @@ export async function askCompanion(
       stream: false,
       think: false,
       messages: [
-{ role: "system", content: PERSONALITY },
+{
+  role: "system",
+  content: PERSONALITY + getMemoryContext(),
+},
 ...history,
 { role: "user", content: message },
 ],
