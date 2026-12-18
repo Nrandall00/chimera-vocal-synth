@@ -129,11 +129,22 @@ export async function askCompanion(
     const fact = memoryMatch[1].trim();
 
     if (fact) {
-      addMemory(fact, "explicit");
+  addMemory(fact, "explicit");
 
-      return `I'll remember that, Nathan.`;
-    }
+  const reply = "I'll remember that, Nathan.";
+
+  history.push({ role: "user", content: message });
+  history.push({ role: "assistant", content: reply });
+
+  if (history.length > MAX_HISTORY) {
+    history.splice(0, history.length - MAX_HISTORY);
   }
+
+  saveHistory();
+
+  return reply;
+}
+}
   const response = await fetch(OLLAMA_URL, {
     method: "POST",
     headers: {
