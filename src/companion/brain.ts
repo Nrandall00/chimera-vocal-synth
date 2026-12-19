@@ -195,6 +195,41 @@ saveHistory();
 
 return reply;
 }
+let memoryEvaluationRunning = false;
+
+export async function processConversationMemory(
+  message: string
+): Promise<void> {
+  if (memoryEvaluationRunning) return;
+
+  const text = message.trim();
+
+  if (text.length < 20) return;
+
+  memoryEvaluationRunning = true;
+
+  try {
+    const suggestion = await evaluateMemory(text);
+
+    if (suggestion) {
+      const pending = suggestMemory(suggestion);
+
+      if (pending) {
+        console.log(
+          "Ghost suggested a new memory:",
+          pending.content
+        );
+      }
+    }
+  } catch (error) {
+    console.warn(
+      "Ghost memory evaluation failed:",
+      error
+    );
+  } finally {
+    memoryEvaluationRunning = false;
+  }
+}
 export async function testMemoryEvaluator(
   message: string
 ): Promise<string | null> {

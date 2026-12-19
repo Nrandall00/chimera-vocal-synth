@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { askCompanion } from "./brain.ts";
+import {
+  askCompanion,
+  processConversationMemory,
+} from "./brain.ts";
 import { companionSpeak } from "./voice.ts";
 import { useCompanionExpression } from "./expression.ts";
 import { speakingNow } from "../ui/speech.ts";
@@ -40,9 +43,16 @@ useCompanionExpression.getState().setState("thinking");
       }
 
       setReply(response);
+
 useCompanionExpression.getState().setState("speaking");
+
       await companionSpeak(response);
 await waitForSpeech();
+
+useCompanionExpression.getState().setState("idle");
+
+// Evaluate memories after Ghost finishes speaking.
+void processConversationMemory(text);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Something went wrong."
