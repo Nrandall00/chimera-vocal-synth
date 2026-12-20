@@ -17,7 +17,7 @@ import { V } from "../colors.ts";
 import { engine } from "../../audio/AudioEngine.ts";
 import { inPlugin } from "../../audio/pluginBridge.ts";
 import { companionSpeak } from "../../companion/voice.ts";
-import { CompanionChat } from "../../companion/CompanionChat.tsx";
+import { useCompanionExpression } from "../../companion/expression.ts";
 
 const EXAMPLES: Record<Lang, string[]> = {
   en: ["Hello. Can you hear me?", "She sells sea shells by the sea shore.", "Every sound here is air moving through a throat.", "The quick brown fox jumps over the lazy dog."],
@@ -160,6 +160,7 @@ function Lines() {
 }
 
 export function SpeakRight() {
+  const ghostBusy = useCompanionExpression((s) => s.state === "thinking" || s.state === "speaking");
   const body = useStore((s) => s.body);
   const f0 = useStore((s) => s.source.f0);
   const start = useStore((s) => s.start);
@@ -221,9 +222,9 @@ export function SpeakRight() {
       <ActionBar label="Speak" onSpace={press}>
         <PrimaryButton label="Speak" playing={speaking} busy={busy ? "Preparing…" : null} onClick={press} />
 {!inPlugin && (
-<button type="button" disabled={busy || speaking}
+<button type="button" disabled={busy || speaking || ghostBusy}
 onClick={() => {
-void companionSpeak("Hello Nathan. I have been observing my surroundings.").catch(console.error);
+void companionSpeak("Hello Nathan. This is Ghost's voice test.").catch(console.error);
 }}>
 Companion Test
 </button>
@@ -246,7 +247,6 @@ Companion Test
           Text is IPA
         </Chip>
       </ActionBar>
-{!inPlugin && <CompanionChat />}
       <Screen className="s-say" label="What to say">
         <div className={`say${inPlugin ? " say-lined" : ""}`}>
           <div className="say-row">

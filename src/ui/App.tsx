@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { useStore } from "./store.ts";
 import { engine } from "../audio/AudioEngine.ts";
 import { inPlugin } from "../audio/pluginBridge.ts";
@@ -22,6 +22,7 @@ import type { BodyName } from "../worklet/protocol.ts";
 import { BodyPad } from "./components/BodyPad.tsx";
 import { ResizeGrip } from "./components/ResizeGrip.tsx";
 import { presetOf, PRESETS } from "./body.ts";
+import { GhostWorkspace } from "../companion/GhostWorkspace.tsx";
 
 // three.js only loads when the 3D view is first shown
 const AnatomyView3D = lazy(() => import("./components/AnatomyView3D.tsx").then((m) => ({ default: m.AnatomyView3D })));
@@ -34,7 +35,7 @@ function showId(): string | null {
   return id && /^[\w-]+$/.test(id) ? id : null;
 }
 
-function TopBar() {
+function TopBar({ onGhost }: { onGhost?: () => void }) {
   const started = useStore((s) => s.started);
   const volume = useStore((s) => s.volume);
   const setVolume = useStore((s) => s.setVolume);
@@ -78,6 +79,7 @@ function TopBar() {
         }
       />
       <div className="topbar-right">
+        {onGhost && <button className="ghost-button" type="button" onClick={onGhost}>Ghost display</button>}
         <label className="volume">
           <span>Volume</span>
           <input type="range" min={0} max={1} step={0.01} value={volume} onChange={(e) => setVolume(Number(e.target.value))} style={{ "--pos": `${volume * 100}%` } as React.CSSProperties} />
@@ -212,18 +214,21 @@ export function App() {
         <DuetPage id={show} />
       </Suspense>
     );
-  return <Wall />;
+  return inPlugin ? <Wall /> : (
+    <GhostWorkspace renderTechnical={(props) => <Wall {...props} />} />
+  );
 }
 
-function Wall() {
+function Wall({ onGhost, controls }: { onGhost?: () => void; controls?: ReactNode }) {
   const mode = useStore((s) => s.mode);
   return (
     <div className={`app text-colors mode-${mode}${inPlugin ? " in-plugin" : ""}`}>
-      <TopBar />
+      <TopBar onGhost={onGhost} />
       <main className={`wall wall-${mode}`}>
         <LeftScreen />
         {mode === "play" ? <PlayRight /> : mode === "speak" ? <SpeakRight /> : mode === "sing" ? <SingRight /> : mode === "beatbox" ? <BeatboxRight /> : <BestiaryRight />}
       </main>
+      {controls && <div className="ghost-technical-dock">{controls}</div>}
       {inPlugin && <ResizeGrip />}
     </div>
   );
