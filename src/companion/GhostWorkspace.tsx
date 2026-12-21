@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useStore } from "../ui/store.ts";
 import { AnatomyView } from "../ui/components/AnatomyView.tsx";
+import { speakingNow } from "../ui/speech.ts";
 import { useCompanionExpression } from "./expression.ts";
 import { CompanionChat } from "./CompanionChat.tsx";
 import { CaptureDevice, deviceStatus } from "./devices.ts";
@@ -9,6 +10,9 @@ import popupCss from "./ghost.css?inline";
 
 const AnatomyView3D = lazy(() => import("../ui/components/AnatomyView3D.tsx").then((m) => ({ default: m.AnatomyView3D })));
 const cleanView = { pressure: false, particles: false, grid: false, calipers: false };
+// Read in the render loop, not a React effect dependency. The physical speech plan can still
+// be sounding even if the companion's conversation status has already returned to idle.
+const ghostMotionState = () => speakingNow() ? "speaking" : useCompanionExpression.getState().state;
 
 type TechnicalProps = { onGhost: () => void; controls?: ReactNode };
 type Popup = { win: Window; doc: Document; onHide: () => void };
@@ -185,7 +189,7 @@ function GhostDisplay({ onTechnical, detached, onFocusControls, controls, microp
       <section aria-label="Ghost live vocal anatomy" className="ghost-head">
         <div className="ghost-head-canvas">
           <Suspense fallback={<p role="status">Loading anatomy…</p>}>
-            {threeD ? <AnatomyView3D readouts={false} view={cleanView} /> : <AnatomyView />}
+            {threeD ? <AnatomyView3D readouts={false} view={cleanView} ghostMotion={ghostMotionState} /> : <AnatomyView />}
           </Suspense>
         </div>
         <p className="ghost-device-summary">Microphone: {deviceStatus(micState)} · Camera: {deviceStatus(camState)}</p>

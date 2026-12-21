@@ -28,6 +28,7 @@ import { bodyPoint, buildProfile, Gaze, jawAngle, wallX } from "./profile.ts";
 import { faceHandles, type FaceView, type ViewFlags } from "./anatomy.ts";
 import { Expression } from "./expression.ts";
 import { ghostColors } from "../../companion/colors.ts";
+import type { AmbientPose } from "../../companion/idleMotion.ts";
 
 type Table = readonly (readonly [number, number])[];
 type V3 = [number, number, number];
@@ -912,12 +913,12 @@ export class Anatomy3D {
   }
 
   // ------------------------------------------------------------------ one frame
-  update(model: VoiceModel, f: HumanFrame, a: HumanArtic, tele: TelemetryMessage | null, view: ViewFlags, dt: number): void {
+  update(model: VoiceModel, f: HumanFrame, a: HumanArtic, tele: TelemetryMessage | null, view: ViewFlags, dt: number, ambient?: AmbientPose): void {
     this.clock += dt;
     const rest = this.restFor(model);
     const k = model.tract.scale;
     const face = this.face;
-    this.headPose(rest, k);
+    this.headPose(rest, k, ambient);
     const phi = jawAngle(model, a.jaw);
     const C = rest.condyle;
     const B = this.beams;
@@ -1090,13 +1091,20 @@ const ghost = ghostColors();
    * the vibrato) about the top of the neck. Everything is drawn in the head's frame, so this
    * turns the beams' group; the camera's position in that frame is kept for what faces it.
    */
-  private headPose(rest: Rest, k: number): void {
+  private headPose(rest: Rest, k: number, ambient?: AmbientPose): void {
     const g = this.beams.group;
     const pivot = this.pivotOf(rest, k, this.v3);
     if (this.drawing.mounted) this.turn.identity();
+    else if (ambient) this.turn.setFromEuler(this.euler.set(this.face.tilt + ambient.tilt, ambient.yaw, this.face.nod + ambient.nod));
     else this.turn.setFromEuler(this.euler.set(this.face.tilt, 0, this.face.nod));
     g.quaternion.copy(this.turn);
     g.position.copy(pivot).sub(pivot.applyQuaternion(this.turn));
+    // Move the entire anatomical group, never the camera or the articulators. The world matrix
+    // below is also used for gaze, overlay projection and crown hit tests.
+    if (ambient && !this.drawing.mounted) {
+      g.position.x += ambient.x * k;
+      g.position.y += ambient.y * k;
+    }
     g.updateMatrixWorld(true);
     this.eye.copy(this.camera.position);
     g.worldToLocal(this.eye);

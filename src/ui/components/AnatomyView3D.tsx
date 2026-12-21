@@ -10,6 +10,8 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Anatomy3D } from "../render/anatomy3d.ts";
 import { Petting } from "../render/petting.ts";
+import { GhostIdleMotion, ambientFits } from "../../companion/idleMotion.ts";
+import type { CompanionState } from "../../companion/expression.ts";
 import { drawReadouts } from "../render/readouts.ts";
 import { recording } from "../../song/record.ts";
 import { Glow, label } from "../render/vector.ts";
@@ -42,7 +44,9 @@ export interface HeadFeed {
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
-export function AnatomyView3D(props: { slots?: SlotsFn; info?: InfoFn; showFormants?: boolean; overlay?: OverlayFn; feed?: HeadFeed; readouts?: boolean; view?: ViewFlags }) {
+export function AnatomyView3D(props: { slots?: SlotsFn; info?: InfoFn; showFormants?: boolean; overlay?: OverlayFn; feed?: HeadFeed; readouts?: boolean; view?: ViewFlags; ghostMotion?: () => CompanionState }) {
+  const motionRef = useRef(props.ghostMotion);
+  motionRef.current = props.ghostMotion;
   const feedRef = useRef<HeadFeed | undefined>(props.feed);
   feedRef.current = props.feed;
   // the live head's view flags, when not the face screen's toggles (the Song page's fixed look)
@@ -108,6 +112,11 @@ if (!feedRef.current && useStore.getState().mode === "speak") {
     controls.screenSpacePanning = true;
     controls.minDistance = 20;
     controls.maxDistance = 220;
+    // Only Ghost opts in; technical and fed heads keep their existing animation and framing.
+    const motion = motionRef.current ? new GhostIdleMotion() : null;
+    const reduced = motion ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+    let interacting = false, settle = 0, customView = false;
+    let framingChanged = false, homeDistance = 0;
 
     // camera moves (the opening turn from the side view, double-click home): orbit round the target
     const tween = { on: false, t: 0, dur: 1, p0: new THREE.Vector3(), q0: new THREE.Vector3(), p1: new THREE.Vector3(), q1: new THREE.Vector3() };
@@ -134,7 +143,15 @@ if (!feedRef.current && useStore.getState().mode === "speak") {
       camera.position.copy(controls.target).add(off.setFromSpherical(s0));
       if (tween.t >= 1) tween.on = false;
     };
-    controls.addEventListener("start", () => (tween.on = false));
+    controls.addEventListener("start", () => {
+      tween.on = false;
+      interacting = true;
+      customView = true;
+    });
+    controls.addEventListener("end", () => {
+      interacting = false;
+      settle = 0.9; // leave room for OrbitControls' inertial damping
+    });
     let posed: VoiceModel | null = null;
     /** the head centre the camera was placed for (a new body moves the view with it) */
     const posedTarget = new THREE.Vector3();
@@ -142,7 +159,12 @@ if (!feedRef.current && useStore.getState().mode === "speak") {
       const m = feedRef.current?.model ?? model.current;
       if (m) {
         const p = r.poses(m);
-        moveTo(p.home, p.target, 0.9);
+        customView = false;
+        if (reduced?.matches) {
+          tween.on = false;
+          camera.position.copy(p.home);
+          controls.target.copy(p.target);
+        } else moveTo(p.home, p.target, 0.9);
       }
     };
     canvas.addEventListener("dblclick", home);
@@ -174,6 +196,7 @@ if (!feedRef.current && useStore.getState().mode === "speak") {
       const b = wrap.getBoundingClientRect();
       dpr = maxDpr();
       refit = !!feedRef.current && (b.width !== w || b.height !== h);
+      framingChanged ||= b.width !== w || b.height !== h;
       w = b.width;
       h = b.height;
       canvas.width = Math.max(1, Math.round(w * dpr));
@@ -219,11 +242,12 @@ if (!feedRef.current && useStore.getState().mode === "speak") {
       if (m && w > 0 && h > 0) {
         if (posed !== m) {
           const p = r.poses(m);
+          if (motion) homeDistance = p.home.distanceTo(p.target);
           if (!posed) {
             // open on the 2D view's side view, then turn to show the face
-            camera.position.copy(p.side);
+            camera.position.copy(reduced?.matches ? p.home : p.side);
             controls.target.copy(p.target);
-            moveTo(p.home, p.target, 1.6);
+            if (!reduced?.matches) moveTo(p.home, p.target, 1.6);
           } else {
             // another body: keep the view, centred on the new head
             off.copy(p.target).sub(posedTarget);
@@ -235,14 +259,38 @@ if (!feedRef.current && useStore.getState().mode === "speak") {
         } else if (refit) {
           const p = r.poses(m);
           moveTo(p.home, p.target, 0.4);
+        } else if (motion && framingChanged) {
+          const p = r.poses(m);
+          homeDistance = p.home.distanceTo(p.target);
+          // A dock/resize changes the fit, not the chosen viewing angle. Refit only the
+          // untouched home framing; never undo a user's deliberate orbit, pan or zoom.
+          if (!customView) {
+            camera.position.sub(controls.target).setLength(homeDistance).add(controls.target);
+            if (tween.on) {
+              tween.p0.sub(tween.q0).setLength(homeDistance).add(tween.q0);
+              tween.p1.sub(tween.q1).setLength(homeDistance).add(tween.q1);
+            }
+          }
         }
+        framingChanged = false;
         refit = false;
+        // MediaQueryList.matches is live; cancelling an automatic move in place avoids a
+        // camera jump when the OS preference changes mid-turn.
+        if (reduced?.matches) tween.on = false;
         stepTween(dt);
         controls.update(dt);
         const f = m.frame(a);
         const readouts = readoutsRef.current && !clean;
         if (readouts && (++fTick % 4 === 0 || formants.length === 0)) formants = m.transfer(a).formants;
-        r.update(m, f, a, tele, view, dt);
+        settle = Math.max(0, settle - dt);
+        const motionState = motionRef.current;
+        const ambient = motion && motionState && !feed ? motion.step(dt, {
+          state: motionState(),
+          reduced: reduced?.matches ?? false,
+          interacting: interacting || settle > 0 || tween.on,
+          framed: !clean && st.mode === "speak" && ambientFits(camera.position.distanceTo(controls.target), homeDistance, controls.target.distanceTo(posedTarget) / m.tract.scale),
+        }) : undefined;
+        r.update(m, f, a, tele, view, dt, ambient);
         gl.render(r.scene, camera);
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalCompositeOperation = "source-over";
