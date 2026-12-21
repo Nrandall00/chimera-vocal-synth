@@ -44,20 +44,24 @@ Do not include explanations or additional text.
 `;
 
   try {
-    const response = await fetch(OLLAMA_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
+  const response = await fetch(OLLAMA_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: MODEL,
+      stream: false,
+      think: false,
+      options: {
+        num_predict: 128,
+        temperature: 0,
       },
-      body: JSON.stringify({
-        model: MODEL,
-        stream: false,
-        think: false,
-        messages: [
-          { role: "system", content: prompt }
-        ],
-      }),
-    });
+      messages: [
+        { role: "system", content: prompt }
+      ],
+    }),
+  });
 
     if (!response.ok) {
       return null;
