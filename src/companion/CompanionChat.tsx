@@ -1,10 +1,12 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { askCompanion, processConversationMemory } from "./brain.ts";
+import { askCompanion } from "./brain.ts";
 import { companionSpeak } from "./voice.ts";
 import { useCompanionExpression } from "./expression.ts";
 import { speakingNow } from "../ui/speech.ts";
-import { MemoryPanel } from "./MemoryPanel.tsx";
+import { MemoryPanel, type MemoryReview } from "./MemoryPanel.tsx";
+import { memoryQueue } from "./memoryQueue.ts";
+import { memoryOwnership } from "./memoryOwnership.ts";
 import { CaptureDevice, deviceStatus } from "./devices.ts";
 
 async function waitForSpeech(): Promise<void> {
@@ -28,11 +30,22 @@ export function CompanionChat({ target, detached, notice, onDetach, onDock, micr
   const inFlight = useRef(false);
   const [error, setError] = useState("");
   const [memoryOpen, setMemoryOpen] = useState(false);
-  const [memoryRevision, setMemoryRevision] = useState(0);
+  const [memoryReview, setMemoryReview] = useState<MemoryReview | null>(null);
+  // The owner is the persistent controller, never the popup. StrictMode/remounting a portal
+  // cannot start a second evaluator. Pending durable work resumes once when Ghost boots.
+  const ownership = useSyncExternalStore(memoryOwnership.subscribe, memoryOwnership.getSnapshot);
+  const canWrite = ownership === "owner";
+  useEffect(() => {
+    const boot = () => { if (memoryOwnership.canWrite()) memoryQueue.start(); };
+    const unsubscribe = memoryOwnership.subscribe(boot);
+    memoryOwnership.start();
+    boot();
+    return unsubscribe;
+  }, []);
 
   async function sendMessage() {
     const text = message.trim();
-    if (!text || inFlight.current) return;
+    if (!text || inFlight.current || !memoryOwnership.canWrite()) return;
     inFlight.current = true;
     setBusy(true);
     useCompanionExpression.getState().setState("thinking");
@@ -43,15 +56,12 @@ export function CompanionChat({ target, detached, notice, onDetach, onDock, micr
       const response = await askCompanion(text);
       if (!response) throw new Error("The AI returned an empty response.");
       setReply(response);
-      setMemoryRevision((v) => v + 1); // includes explicit "remember" commands
       useCompanionExpression.getState().setState("speaking");
 
       await companionSpeak(response);
       await waitForSpeech();
 
       useCompanionExpression.getState().setState("idle");
-      // Keep the existing post-speech evaluation; notify the review UI on completion.
-      void processConversationMemory(text).finally(() => setMemoryRevision((v) => v + 1));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
@@ -71,6 +81,11 @@ export function CompanionChat({ target, detached, notice, onDetach, onDock, micr
         </button>
       </header>
       {notice && <p role="status" className="ghost-note">{notice}</p>}
+      {!canWrite && <p role="status" className="ghost-note">{ownership === "checking"
+        ? "Checking companion ownership."
+        : ownership === "blocked"
+          ? "Ghost is read-only here: another tab owns companion memory. Close its main window and reload this tab to take over."
+          : "Ghost is read-only here: exclusive browser Web Locks are unavailable. Use a supported browser on localhost or HTTPS."}</p>}
       <p role="status" className={`ghost-state ghost-state-${companionState}`}>{companionState}</p>
 
       <form onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}>
@@ -83,7 +98,7 @@ export function CompanionChat({ target, detached, notice, onDetach, onDock, micr
           placeholder="Write a message…" rows={4}
         />
         <div className="ghost-actions">
-          <button className="ghost-button ghost-primary" type="submit" disabled={busy || !message.trim()}>
+          <button className="ghost-button ghost-primary" type="submit" disabled={!canWrite || busy || !message.trim()}>
             {busy ? (companionState === "speaking" ? "Speaking…" : "Thinking…") : "Ask Ghost"}
           </button>
           <span className="ghost-note">Ctrl / Cmd + Enter</span>
@@ -94,7 +109,7 @@ export function CompanionChat({ target, detached, notice, onDetach, onDock, micr
       </div>
       {error && <p role="alert" className="ghost-error">{error}</p>}
 
-      <MemoryPanel open={memoryOpen} onOpen={setMemoryOpen} revision={memoryRevision} />
+      <MemoryPanel open={memoryOpen} onOpen={setMemoryOpen} review={memoryReview} onReview={setMemoryReview} canWrite={canWrite} />
 
       <section className="ghost-device-panel" aria-label="Optional device access">
         <h3>Device access</h3>

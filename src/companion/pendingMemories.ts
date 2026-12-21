@@ -1,95 +1,53 @@
-import { addMemory, getMemories } from "./memory";
+import { addMemory, getMemories } from "./memory.ts";
+import { factKey, validAutomaticFact } from "./memoryFacts.ts";
+import { plainRecord, readRecords, writeRecords } from "./memoryStorage.ts";
+import { requireMemoryOwner } from "./memoryOwnership.ts";
 
-export type PendingMemory = {
-  id: string;
-  content: string;
-  createdAt: string;
-};
+export type PendingMemory = { id: string; content: string; createdAt: string };
+export const PENDING_KEY = "ghost-pending-memories";
 
-const PENDING_KEY = "ghost-pending-memories";
-const MAX_PENDING = 25;
-
-export function getPendingMemories(): PendingMemory[] {
-  try {
-    const saved = localStorage.getItem(PENDING_KEY);
-
-    if (!saved) return [];
-
-    const parsed: unknown = JSON.parse(saved);
-
-    if (!Array.isArray(parsed)) return [];
-
-    return parsed.filter(
-      (item): item is PendingMemory =>
-        typeof item === "object" &&
-        item !== null &&
-        typeof item.id === "string" &&
-        typeof item.content === "string" &&
-        typeof item.createdAt === "string"
-    ).slice(-MAX_PENDING);
-  } catch {
-    return [];
-  }
+function isPending(value: unknown): value is PendingMemory {
+  return plainRecord(value) && typeof value.id === "string" && typeof value.content === "string" && typeof value.createdAt === "string";
 }
 
-export function suggestMemory(
-  content: string
-): PendingMemory | null {
+export function getPendingMemories(): PendingMemory[] {
+  return readRecords(PENDING_KEY, isPending, "Pending memory");
+}
+
+/** Only the evaluator's validated, source-derived facts reach this function. Re-read both stores
+ *  at completion time: the user may have reviewed or edited memories during the model request. */
+export function suggestMemory(content: string, identity: { id: string; createdAt: string }): PendingMemory | null {
+  requireMemoryOwner();
+  if (!validAutomaticFact(content)) return null;
   const text = content.trim();
-
-  if (!text) return null;
-
-  const normalized = text.toLowerCase();
-
-  const alreadySaved = getMemories().some(
-    (memory) => memory.content.trim().toLowerCase() === normalized
-  );
-
-  const alreadyPending = getPendingMemories().some(
-    (memory) => memory.content.trim().toLowerCase() === normalized
-  );
-
-  if (alreadySaved || alreadyPending) {
-    return null;
-  }
-
+  const saved = getMemories();
   const pending = getPendingMemories();
-
-  const suggestion: PendingMemory = {
-    id: crypto.randomUUID(),
-    content: text,
-    createdAt: new Date().toISOString(),
-  };
-
-  pending.push(suggestion);
-
-  localStorage.setItem(
-    PENDING_KEY,
-    JSON.stringify(pending.slice(-MAX_PENDING))
-  );
-
+  if ([...saved, ...pending].some((memory) => memory.id === identity.id || factKey(memory.content) === factKey(text))) return null;
+  const suggestion = { ...identity, content: text };
+  writeRecords(PENDING_KEY, [...pending, suggestion]);
   return suggestion;
 }
 
-export function approveMemory(id: string): boolean {
-  const pending = getPendingMemories();
+function findPending(pending: PendingMemory[], id: string, expected: string): PendingMemory {
   const selected = pending.find((memory) => memory.id === id);
-
-  if (!selected) return false;
-
-  addMemory(selected.content, "automatic");
-  rejectMemory(id);
-
-  return true;
+  if (!selected || selected.content !== expected) throw new Error("This pending candidate changed. Refresh and review it again.");
+  return selected;
 }
 
-export function rejectMemory(id: string): void {
-  const remaining = getPendingMemories().filter(
-    (memory) => memory.id !== id
-  );
+export function approveMemory(id: string, expected: string, edited: string): void {
+  requireMemoryOwner();
+  const pending = getPendingMemories();
+  const selected = findPending(pending, id, expected);
+  // Save first, retaining the pending identity. If removing the pending record fails, both copies
+  // remain readable, and retrying the identical approval cannot create another saved record.
+  addMemory(edited, "automatic", selected);
+  try { writeRecords(PENDING_KEY, pending.filter((memory) => memory.id !== id)); }
+  catch { throw new Error("The fact was saved, but the pending record could not be removed. Retry the same approval or explicitly dismiss the pending copy."); }
+}
 
-  localStorage.setItem(
-    PENDING_KEY,
-    JSON.stringify(remaining)
-  );
+export function rejectMemory(id: string, expected: string): void {
+  requireMemoryOwner();
+  const pending = getPendingMemories();
+  findPending(pending, id, expected);
+  writeRecords(PENDING_KEY, pending.filter((memory) => memory.id !== id));
 }

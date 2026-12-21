@@ -1,11 +1,8 @@
-import { getMemories, addMemory } from "./memory";
-import { evaluateMemory } from "./memoryEvaluator";
-import {
-  suggestMemory,
-  getPendingMemories,
-  approveMemory,
-  rejectMemory,
-} from "./pendingMemories";
+import { getContextMemories, addMemory } from "./memory";
+import { getPendingMemories } from "./pendingMemories";
+import { validFactText } from "./memoryFacts.ts";
+import { memoryQueue } from "./memoryQueue.ts";
+import { requireMemoryOwner } from "./memoryOwnership.ts";
 const OLLAMA_URL = "/ollama/api/chat";
 const MODEL = "qwen3:4b";
 
@@ -16,7 +13,11 @@ type Message = {
 
 const MAX_HISTORY = 12;
 function getMemoryContext(): string {
-  const memories = getMemories();
+  // Legacy records are never rewritten or deleted. Suspicious content is reviewable in the
+  // memory panel but is excluded from conversation context until Nathan explicitly fixes it.
+  let memories;
+  try { memories = getContextMemories(); }
+  catch { return ""; } // the memory panel exposes storage errors; ordinary conversation still works
 
   if (memories.length === 0) {
     return "";
@@ -126,32 +127,27 @@ Provide more detail when the situation requires it.
 Do not use emojis, markdown formatting, or stage directions.
 `;
 
-export async function askCompanion(
-  message: string
-): Promise<string> {  const memoryMatch = message.match(
-    /^(?:ghost,\s*)?remember (?:that\s+)?(.+)$/i
-  );
-
-  if (memoryMatch) {
-    const fact = memoryMatch[1].trim();
-
-    if (fact) {
-  addMemory(fact, "explicit");
-
-  const reply = "I'll remember that, Nathan.";
-
-  history.push({ role: "user", content: message });
-  history.push({ role: "assistant", content: reply });
-
-  if (history.length > MAX_HISTORY) {
-    history.splice(0, history.length - MAX_HISTORY);
-  }
-
+function recordTurn(message: string, reply: string) {
+  history.push({ role: "user", content: message }, { role: "assistant", content: reply });
+  if (history.length > MAX_HISTORY) history.splice(0, history.length - MAX_HISTORY);
   saveHistory();
+}
 
-  return reply;
-}
-}
+export async function askCompanion(message: string): Promise<string> {
+  requireMemoryOwner();
+  const memoryMatch = message.trim().match(/^(?:ghost,\s*)?remember\b(?:\s+that\b)?(?:\s+([\s\S]*))?$/i);
+  if (memoryMatch) {
+    const fact = memoryMatch[1]?.trim() ?? "";
+    if (!validFactText(fact)) {
+      const reply = "Please give me one clear fact to remember, Nathan.";
+      recordTurn(message, reply);
+      return reply;
+    }
+    addMemory(fact, "explicit"); // explicit command is the user's approval; do not evaluate it again
+    const reply = "I'll remember that, Nathan.";
+    recordTurn(message, reply);
+    return reply;
+  }
   const response = await fetch(OLLAMA_URL, {
     method: "POST",
     headers: {
@@ -184,73 +180,15 @@ const reply = data.message.content.replace(/^[\s\S]*<\/think>/, "").trim();
 
 if (!reply) throw new Error("Ollama returned an empty response.");
 
-history.push({ role: "user", content: message });
-history.push({ role: "assistant", content: reply });
-
-if (history.length > MAX_HISTORY) {
-  history.splice(0, history.length - MAX_HISTORY);
-}
-
-saveHistory();
-
+recordTurn(message, reply);
+// Enqueue exactly once after a successful text turn, independent of speech or popup lifecycle.
+// The model evaluation itself runs asynchronously and is not awaited by this reply.
+memoryQueue.enqueue(crypto.randomUUID(), message);
 return reply;
 }
-let memoryEvaluationRunning = false;
 
-export async function processConversationMemory(
-  message: string
-): Promise<void> {
-  if (memoryEvaluationRunning) return;
-
-  const text = message.trim();
-
-  if (text.length < 20) return;
-
-  memoryEvaluationRunning = true;
-
-  try {
-    const suggestion = await evaluateMemory(text);
-
-    if (suggestion) {
-      const pending = suggestMemory(suggestion);
-
-      if (pending) {
-        console.log(
-          "Ghost suggested a new memory:",
-          pending.content
-        );
-      }
-    }
-  } catch (error) {
-    console.warn(
-      "Ghost memory evaluation failed:",
-      error
-    );
-  } finally {
-    memoryEvaluationRunning = false;
-  }
-}
-export async function testMemoryEvaluator(
-  message: string
-): Promise<string | null> {
-  const suggestion = await evaluateMemory(message);
-
-  if (suggestion) {
-    const pending = suggestMemory(suggestion);
-
-    console.log("Ghost proposed memory:", pending);
-  } else {
-    console.log("Ghost found nothing worth remembering.");
-  }
-
-  return suggestion;
-}
-if (import.meta.env.DEV) {
+if (import.meta.env?.DEV && typeof window !== "undefined") {
   Object.assign(window, {
-    testGhostMemory: testMemoryEvaluator,
-    suggestGhostMemory: suggestMemory,
     getGhostPendingMemories: getPendingMemories,
-    approveGhostMemory: approveMemory,
-    rejectGhostMemory: rejectMemory,
   });
 }
