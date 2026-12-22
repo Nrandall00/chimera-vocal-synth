@@ -39,6 +39,38 @@ export class ScreenAwareness {
     return [...this.observations];
   }
 
+  hasMeaningfulChange(
+    previous: string | undefined,
+    current: string
+  ): boolean {
+    if (!previous) return false;
+
+    const normalize = (text: string) =>
+      text
+        .toLowerCase()
+        .replace(/[^\w\s]/g, "")
+        .split(/\s+/)
+        .filter(Boolean);
+
+    const oldWords = new Set(normalize(previous));
+    const newWords = new Set(normalize(current));
+
+    if (!oldWords.size || !newWords.size) {
+      return false;
+    }
+
+    const shared = [...oldWords].filter(
+      (word) => newWords.has(word)
+    ).length;
+
+    const similarity =
+      (2 * shared) /
+      (oldWords.size + newWords.size);
+
+    // Initial similarity threshold.
+    return similarity < 0.65;
+  }
+
   canComment(): boolean {
     return (
       this.enabled &&

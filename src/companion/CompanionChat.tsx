@@ -163,6 +163,10 @@ async function runAutomaticObservation() {
     );
 
     if (!isActive()) return;
+    console.debug(
+  "[Ghost Screen Observation]",
+  description
+);
 
     // Compare against the previous observation.
     const recent = screenAwareness.getRecentObservations();
@@ -173,8 +177,10 @@ async function runAutomaticObservation() {
     // Initial conservative change detection.
     // More sophisticated comparisons come next.
     const changed =
-      previous !== undefined &&
-      description.trim() !== previous.trim();
+  screenAwareness.hasMeaningfulChange(
+    previous,
+    description
+  );
 
     if (
       !changed ||
@@ -186,9 +192,10 @@ async function runAutomaticObservation() {
     }
 
     const commentary = await commentOnScreen(
-      description,
-      controller.signal
-    );
+  description,
+  controller.signal,
+  recent.slice(-4)
+);
 
     if (
       !isActive() ||
