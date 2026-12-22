@@ -8,6 +8,8 @@ import { MemoryPanel, type MemoryReview } from "./MemoryPanel.tsx";
 import { memoryQueue } from "./memoryQueue.ts";
 import { memoryOwnership } from "./memoryOwnership.ts";
 import { CaptureDevice, deviceStatus } from "./devices.ts";
+import { ScreenCapture } from "./screenCapture.ts";
+import { analyzeScreen } from "./screenVision.ts";
 
 async function waitForSpeech(): Promise<void> {
   const deadline = Date.now() + 30000;
@@ -24,6 +26,19 @@ export function CompanionChat({ target, detached, notice, onDetach, onDock, micr
   microphone: CaptureDevice; camera: CaptureDevice;
 }) {
   const companionState = useCompanionExpression((s) => s.state);
+  // Screen awareness controls
+  const [screenCapture] = useState(() => new ScreenCapture());
+
+  const [screenStatus, setScreenStatus] =
+    useState<"off" | "requesting" | "active">("off");
+
+  const [screenError, setScreenError] = useState("");
+  const [screenPreview, setScreenPreview] = useState("");
+  const [visionResult, setVisionResult] = useState("");
+  const [visionBusy, setVisionBusy] = useState(false);
+  const visionRequest = useRef<AbortController | null>(null);
+
+
   const [message, setMessage] = useState("");
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
@@ -43,6 +58,106 @@ export function CompanionChat({ target, detached, notice, onDetach, onDock, micr
     return unsubscribe;
   }, []);
 
+  useEffect(() => {
+  return () => {
+    visionRequest.current?.abort();
+    screenCapture.stop();
+  };
+}, [screenCapture]);
+
+  async function startScreenSharing() {
+  setScreenError("");
+  setScreenStatus("requesting");
+
+  try {
+    await screenCapture.start();
+
+    setScreenStatus(
+      screenCapture.active ? "active" : "off"
+    );
+  } catch (err) {
+    setScreenStatus("off");
+
+    if (err instanceof Error && err.name === "NotAllowedError") {
+      setScreenError("Screen sharing was cancelled or denied.");
+    } else {
+      setScreenError(
+        err instanceof Error ? err.message : "Screen sharing failed."
+      );
+    }
+  }
+}
+
+async function askWhatGhostSees() {
+  if (!screenCapture.active || visionRequest.current) return;
+
+  const controller = new AbortController();
+  visionRequest.current = controller;
+
+  setVisionBusy(true);
+  setVisionResult("");
+  setScreenError("");
+
+  try {
+    const image = await screenCapture.captureFrame();
+
+    if (controller.signal.aborted || !screenCapture.active) {
+      return;
+    }
+
+    const description = await analyzeScreen(
+      image,
+      controller.signal
+    );
+
+    if (!controller.signal.aborted && screenCapture.active) {
+      setVisionResult(description);
+    }
+  } catch (err) {
+    if (!controller.signal.aborted) {
+      setScreenError(
+        err instanceof Error
+          ? err.message
+          : "Ghost could not analyze the screenshot."
+      );
+    }
+  } finally {
+    if (visionRequest.current === controller) {
+      visionRequest.current = null;
+      setVisionBusy(false);
+    }
+  }
+}
+async function testScreenCapture() {
+  try {
+    setScreenError("");
+
+    const image = await screenCapture.captureFrame();
+
+    if (!screenCapture.active) return;
+
+    setScreenPreview(image);
+  } catch (err) {
+    setScreenError(
+      err instanceof Error
+        ? err.message
+        : "Screenshot capture failed."
+    );
+  }
+}
+
+function stopScreenSharing() {
+  visionRequest.current?.abort();
+  visionRequest.current = null;
+
+  screenCapture.stop();
+
+  setScreenStatus("off");
+  setScreenError("");
+  setScreenPreview("");
+  setVisionResult("");
+  setVisionBusy(false);
+}
   async function sendMessage() {
     const text = message.trim();
     if (!text || inFlight.current || !memoryOwnership.canWrite()) return;
@@ -110,6 +225,98 @@ export function CompanionChat({ target, detached, notice, onDetach, onDock, micr
       {error && <p role="alert" className="ghost-error">{error}</p>}
 
       <MemoryPanel open={memoryOpen} onOpen={setMemoryOpen} review={memoryReview} onReview={setMemoryReview} canWrite={canWrite} />
+
+<section
+  className="ghost-device-panel"
+  aria-label="Screen awareness"
+>
+  <h3>Screen Awareness</h3>
+
+  <p className="ghost-note">
+    Share a monitor or window with Ghost.
+    Screen understanding is not enabled yet.
+    No screenshots are saved or sent anywhere.
+  </p>
+
+  <div className="ghost-device-row">
+    <div>
+      <strong>Screen sharing</strong>
+
+      <p role="status" className="ghost-note">
+        {screenStatus === "active"
+          ? "Screen sharing active"
+          : screenStatus === "requesting"
+            ? "Waiting for screen selection"
+            : "Screen sharing off"}
+      </p>
+    </div>
+
+    <button
+      type="button"
+      className="ghost-button"
+      onClick={
+        screenStatus === "off"
+          ? () => void startScreenSharing()
+          : stopScreenSharing
+      }
+    >
+      {screenStatus === "off"
+        ? "Share Screen"
+        : "Stop Sharing"}
+    </button>
+  </div>
+
+  {screenStatus === "active" && (
+  <button
+    type="button"
+    className="ghost-button"
+    onClick={() => void testScreenCapture()}
+  >
+    Capture Test Frame
+  </button>
+)}
+
+{screenStatus === "active" && (
+  <button
+    type="button"
+    className="ghost-button"
+    disabled={visionBusy}
+    onClick={() => void askWhatGhostSees()}
+  >
+    {visionBusy ? "Ghost is looking..." : "What do you see?"}
+  </button>
+)}
+
+  {screenPreview && screenStatus === "active" && (
+    <div className="ghost-screen-preview">
+      <p className="ghost-note">
+        Latest captured screenshot:
+      </p>
+
+      <img
+        src={screenPreview}
+        alt="Preview of Ghost's captured screen"
+        style={{
+          width: "100%",
+          maxWidth: "480px",
+          borderRadius: "8px",
+        }}
+      />
+    </div>
+  )}
+
+{visionResult && screenStatus === "active" && (
+  <div className="ghost-reply" aria-live="polite">
+    <h3>Ghost's Observation</h3>
+    <p>{visionResult}</p>
+  </div>
+)}
+  {screenError && (
+    <p role="alert" className="ghost-error">
+      {screenError}
+    </p>
+  )}
+</section>
 
       <section className="ghost-device-panel" aria-label="Optional device access">
         <h3>Device access</h3>
