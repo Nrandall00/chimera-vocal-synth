@@ -10,6 +10,10 @@ import { memoryOwnership } from "./memoryOwnership.ts";
 import { CaptureDevice, deviceStatus } from "./devices.ts";
 import { ScreenCapture } from "./screenCapture.ts";
 import { analyzeScreen } from "./screenVision.ts";
+import {
+  ScreenAwareness,
+  SCREEN_CHECK_INTERVAL
+} from "./screenAwareness.ts";
 
 async function waitForSpeech(): Promise<void> {
   const deadline = Date.now() + 30000;
@@ -28,6 +32,11 @@ export function CompanionChat({ target, detached, notice, onDetach, onDock, micr
   const companionState = useCompanionExpression((s) => s.state);
   // Screen awareness controls
   const [screenCapture] = useState(() => new ScreenCapture());
+  const [screenAwareness] = useState(
+  () => new ScreenAwareness()
+);
+
+const [autoAwareness, setAutoAwareness] = useState(false);
 
   const [screenStatus, setScreenStatus] =
     useState<"off" | "requesting" | "active">("off");
@@ -60,10 +69,12 @@ export function CompanionChat({ target, detached, notice, onDetach, onDock, micr
 
   useEffect(() => {
   return () => {
+    screenAwareness.stop();
     visionRequest.current?.abort();
     screenCapture.stop();
   };
-}, [screenCapture]);
+}, [screenCapture, screenAwareness]);
+
 
   async function startScreenSharing() {
   setScreenError("");
@@ -88,6 +99,132 @@ export function CompanionChat({ target, detached, notice, onDetach, onDock, micr
   }
 }
 
+useEffect(() => {
+  if (!autoAwareness || screenStatus !== "active") {
+    return;
+  }
+
+  const timer = window.setInterval(() => {
+    if (screenAwareness.active) {
+      void runAutomaticObservation();
+    }
+  }, SCREEN_CHECK_INTERVAL);
+
+  return () => {
+    window.clearInterval(timer);
+  };
+}, [autoAwareness, screenStatus, screenAwareness]);
+function toggleAutoAwareness() {
+  if (screenAwareness.active) {
+    screenAwareness.stop();
+    visionRequest.current?.abort();
+    setAutoAwareness(false);
+  } else {
+    if (!screenCapture.active) return;
+
+    screenAwareness.start();
+    setAutoAwareness(true);
+  }
+}
+async function runAutomaticObservation() {
+  if (
+    !screenAwareness.active ||
+    !screenCapture.active ||
+    visionRequest.current ||
+    inFlight.current ||
+    busy ||
+    speakingNow()
+  ) {
+    return;
+  }
+
+  const controller = new AbortController();
+  visionRequest.current = controller;
+
+  const isActive = () =>
+    !controller.signal.aborted &&
+    screenAwareness.active &&
+    screenCapture.active;
+
+  setVisionBusy(true);
+
+  try {
+    useCompanionExpression.getState().setState("thinking");
+
+    // Capture the current screen.
+    const image = await screenCapture.captureFrame();
+
+    if (!isActive()) return;
+
+    // Analyze the screenshot locally.
+    const description = await analyzeScreen(
+      image,
+      controller.signal
+    );
+
+    if (!isActive()) return;
+
+    // Compare against the previous observation.
+    const recent = screenAwareness.getRecentObservations();
+    const previous = recent[recent.length - 1];
+
+    screenAwareness.remember(description);
+
+    // Initial conservative change detection.
+    // More sophisticated comparisons come next.
+    const changed =
+      previous !== undefined &&
+      description.trim() !== previous.trim();
+
+    if (
+      !changed ||
+      !screenAwareness.canComment() ||
+      inFlight.current ||
+      speakingNow()
+    ) {
+      return;
+    }
+
+    const commentary = await commentOnScreen(
+      description,
+      controller.signal
+    );
+
+    if (
+      !isActive() ||
+      inFlight.current ||
+      speakingNow()
+    ) {
+      return;
+    }
+
+    screenAwareness.markComment();
+
+    setVisionResult(commentary);
+
+    useCompanionExpression.getState().setState("speaking");
+
+    await companionSpeak(commentary);
+    await waitForSpeech();
+
+  } catch (err) {
+    if (!controller.signal.aborted) {
+      console.warn("Automatic observation failed:", err);
+    }
+  } finally {
+    if (visionRequest.current === controller) {
+      visionRequest.current = null;
+      setVisionBusy(false);
+
+      if (
+        !inFlight.current &&
+        !speakingNow()
+      ) {
+        useCompanionExpression.getState().setState("idle");
+      }
+    }
+  }
+}
 async function askWhatGhostSees() {
   if (
   !screenCapture.active ||
@@ -182,6 +319,9 @@ async function testScreenCapture() {
 }
 
 function stopScreenSharing() {
+  screenAwareness.stop();
+setAutoAwareness(false);
+
   visionRequest.current?.abort();
   visionRequest.current = null;
 
@@ -319,6 +459,18 @@ function stopScreenSharing() {
     onClick={() => void askWhatGhostSees()}
   >
     {visionBusy ? "Ghost is looking..." : "What do you see?"}
+  </button>
+)}
+
+{screenStatus === "active" && (
+  <button
+    type="button"
+    className="ghost-button"
+    onClick={toggleAutoAwareness}
+  >
+    {autoAwareness
+      ? "Disable Auto Awareness"
+      : "Enable Auto Awareness"}
   </button>
 )}
 
