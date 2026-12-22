@@ -11,6 +11,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Anatomy3D } from "../render/anatomy3d.ts";
 import { Petting } from "../render/petting.ts";
 import { GhostIdleMotion, ambientFits } from "../../companion/idleMotion.ts";
+import { GhostVisualEffects } from "../../companion/ghostVisualEffects.ts";
 import type { CompanionState } from "../../companion/expression.ts";
 import { drawReadouts } from "../render/readouts.ts";
 import { recording } from "../../song/record.ts";
@@ -114,6 +115,9 @@ if (!feedRef.current && useStore.getState().mode === "speak") {
     controls.maxDistance = 220;
     // Only Ghost opts in; technical and fed heads keep their existing animation and framing.
     const motion = motionRef.current ? new GhostIdleMotion() : null;
+    const visualEffects = motion
+  ? new GhostVisualEffects(r.headGroup)
+  : null;
     const reduced = motion ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
     let interacting = false, settle = 0, customView = false;
     let framingChanged = false, homeDistance = 0;
@@ -290,8 +294,18 @@ if (!feedRef.current && useStore.getState().mode === "speak") {
           interacting: interacting || settle > 0 || tween.on,
           framed: !clean && st.mode === "speak" && ambientFits(camera.position.distanceTo(controls.target), homeDistance, controls.target.distanceTo(posedTarget) / m.tract.scale),
         }) : undefined;
-        r.update(m, f, a, tele, view, dt, ambient);
-        gl.render(r.scene, camera);
+          r.update(m, f, a, tele, view, dt, ambient);
+
+          if (visualEffects && motionState) {
+            visualEffects.update(
+              dt,
+              motionState(),
+              reduced?.matches ?? false,
+              m.tract.scale
+            );
+          }
+
+          gl.render(r.scene, camera);
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalCompositeOperation = "source-over";
         ctx.fillStyle = "#000";
@@ -324,6 +338,7 @@ if (!feedRef.current && useStore.getState().mode === "speak") {
       canvas.removeEventListener("pointermove", onHover);
       canvas.removeEventListener("pointerleave", offHead);
       controls.dispose();
+      visualEffects?.dispose();
       r.dispose();
       gl.dispose();
       // browsers allow few live WebGL contexts: give this one back now, not at garbage collection

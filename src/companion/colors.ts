@@ -8,11 +8,10 @@ export function ghostColors() {
   const state = useCompanionExpression.getState().state;
 
   const target =
-    state === "thinking" ? "#a77bff" :
-    state === "speaking" ? "#66f0ff" :
-    state === "curious" ? "#42e6c8" :
-    V.blue;
-
+  state === "thinking" ? "#65bfff" :
+  state === "speaking" ? "#66f0ff" :
+  state === "curious" ? "#42e6c8" :
+  V.blue;
   const now = performance.now();
   const dt = Math.min(0.1, (now - lastTime) / 1000);
   lastTime = now;

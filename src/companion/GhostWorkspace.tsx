@@ -178,6 +178,39 @@ function GhostDisplay({ onTechnical, detached, onFocusControls, controls, microp
           <h1>Ghost</h1>
           <p role="status" className={`ghost-state ghost-state-${state}`}>{state}</p>
         </div>
+        {import.meta.env.DEV && (
+  <div
+    className="ghost-animation-preview"
+    aria-label="Animation preview controls"
+  >
+    <button
+      type="button"
+      onClick={() =>
+        useCompanionExpression.getState().setState("thinking")
+      }
+    >
+      Preview Thinking
+    </button>
+
+    <button
+      type="button"
+      onClick={() =>
+        useCompanionExpression.getState().setState("curious")
+      }
+    >
+      Preview Curious
+    </button>
+
+    <button
+      type="button"
+      onClick={() =>
+        useCompanionExpression.getState().setState("idle")
+      }
+    >
+      Return to Idle
+    </button>
+  </div>
+)}
         <div className="ghost-actions">
           {!started && <button type="button" className="ghost-button" disabled={starting} onClick={() => void start()}>{starting ? "Starting voice…" : "Enable voice"}</button>}
           <button type="button" className="ghost-button" onClick={() => setThreeD((v) => !v)}>{threeD ? "Switch to 2D" : "Switch to 3D"}</button>
