@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { askCompanion } from "./brain.ts";
+import { askCompanion, commentOnScreen } from "./brain.ts";
 import { companionSpeak } from "./voice.ts";
 import { useCompanionExpression } from "./expression.ts";
 import { speakingNow } from "../ui/speech.ts";
@@ -119,8 +119,26 @@ useCompanionExpression.getState().setState("thinking");
     );
 
     if (!controller.signal.aborted && screenCapture.active) {
-      setVisionResult(description);
-    }
+
+  // Let Ghost interpret the observation
+  // using his existing personality.
+  const commentary = await commentOnScreen(
+    description,
+    controller.signal
+  );
+
+  if (controller.signal.aborted || !screenCapture.active) {
+    return;
+  }
+
+  setVisionResult(commentary);
+
+  // Speak Ghost's conversational response.
+  useCompanionExpression.getState().setState("speaking");
+
+  await companionSpeak(commentary);
+  await waitForSpeech();
+}
   } catch (err) {
     if (!controller.signal.aborted) {
       setScreenError(
