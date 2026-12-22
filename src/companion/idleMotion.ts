@@ -23,6 +23,9 @@ export interface MotionContext {
 export class GhostIdleMotion {
   private time = 0;
   private gain = 0;
+  // Thoughtful gaze animation
+private thinkingTime = 0;
+private thinkingBlend = 0;
 
   step(seconds: number, context: MotionContext): AmbientPose {
     // A suspended/throttled tab must not jump to a different pose when it resumes.
@@ -35,15 +38,95 @@ export class GhostIdleMotion {
     this.gain += (target - this.gain) * (1 - Math.exp(-dt / (target < this.gain ? 0.14 : 0.7)));
     if (target === 0 && this.gain < 0.001) this.gain = 0;
     if (target > 0) this.time += dt * (state === "thinking" ? 0.7 : 1);
+    // Thoughtful gaze activates only during thinking.
+// Respect reduced motion, interaction, and framing safeguards.
+const thinkingActive =
+  state === "thinking" &&
+  !reduced &&
+  !interacting &&
+  framed;
+
+// Smoothly blend thoughtful gaze in and out.
+const thinkingTarget = thinkingActive ? 1 : 0;
+
+this.thinkingBlend +=
+  (thinkingTarget - this.thinkingBlend) *
+  (1 - Math.exp(-dt / 0.8));
+
+// Advance the gaze sequence only while thinking.
+if (thinkingActive) {
+  this.thinkingTime += dt;
+}
+
+// Reset the sequence after fully returning to neutral.
+if (!thinkingActive && this.thinkingBlend < 0.001) {
+  this.thinkingBlend = 0;
+  this.thinkingTime = 0;
+}
     if (this.gain === 0) return REST_AMBIENT;
 
     const t = this.time, a = this.gain;
+
+// Thoughtful gaze sequence: 18-second cycle.
+const cycle = this.thinkingTime % 18;
+
+let gazeDirection = 0;
+let gazeStrength = 0;
+
+// Smooth movement that begins and ends at neutral.
+const gazeEase = (progress: number) =>
+  Math.sin(Math.PI * progress) ** 2;
+
+// Look upward and right.
+if (cycle < 6) {
+  gazeDirection = 1;
+  gazeStrength = gazeEase(cycle / 6);
+}
+
+// Neutral pause between movements.
+else if (cycle < 9) {
+  gazeStrength = 0;
+}
+
+// Look upward and left.
+else if (cycle < 15) {
+  gazeDirection = -1;
+  gazeStrength = gazeEase((cycle - 9) / 6);
+}
+
+// Final neutral pause.
+else {
+  gazeStrength = 0;
+}
+
+    const gaze = gazeStrength * this.thinkingBlend;
+
     return {
-      x: a * (0.12 * Math.sin(t * 0.47) + 0.06 * Math.sin(t * 0.89)),
-      y: a * (0.32 * Math.sin(t * 0.75) + 0.10 * Math.sin(t * 0.39)),
-      tilt: a * 0.019 * Math.sin(t * 0.58),
-      yaw: a * 0.017 * Math.sin(t * 0.37),
-      nod: a * 0.016 * Math.sin(t * 0.91),
+      // Existing floating animation plus subtle directional drift.
+      x:
+        a * (0.12 * Math.sin(t * 0.47) +
+            0.06 * Math.sin(t * 0.89)) +
+        gaze * gazeDirection * 0.35,
+
+      y:
+        a * (0.32 * Math.sin(t * 0.75) +
+            0.10 * Math.sin(t * 0.39)) +
+        gaze * 0.12,
+
+      // Gentle sideways head tilt.
+      tilt:
+        a * 0.019 * Math.sin(t * 0.58) +
+        gaze * gazeDirection * 0.045,
+
+      // Look right or left.
+      yaw:
+        a * 0.017 * Math.sin(t * 0.37) +
+        gaze * gazeDirection * 0.14,
+
+      // Slight upward head movement.
+      nod:
+        a * 0.016 * Math.sin(t * 0.91) +
+        gaze * 0.09,
     };
   }
 }
