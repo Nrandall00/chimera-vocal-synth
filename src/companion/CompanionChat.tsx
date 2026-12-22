@@ -89,7 +89,12 @@ export function CompanionChat({ target, detached, notice, onDetach, onDock, micr
 }
 
 async function askWhatGhostSees() {
-  if (!screenCapture.active || visionRequest.current) return;
+  if (
+  !screenCapture.active ||
+  visionRequest.current ||
+  inFlight.current ||
+  busy
+) return;
 
   const controller = new AbortController();
   visionRequest.current = controller;
@@ -97,6 +102,9 @@ async function askWhatGhostSees() {
   setVisionBusy(true);
   setVisionResult("");
   setScreenError("");
+  // Enter Ghost's existing thinking animation
+// while interpreting the screenshot.
+useCompanionExpression.getState().setState("thinking");
 
   try {
     const image = await screenCapture.captureFrame();
@@ -125,6 +133,15 @@ async function askWhatGhostSees() {
     if (visionRequest.current === controller) {
       visionRequest.current = null;
       setVisionBusy(false);
+
+      // Return to idle after visual analysis.
+      // Do not interrupt another conversation's state.
+      if (
+        !inFlight.current &&
+        useCompanionExpression.getState().state === "thinking"
+      ) {
+        useCompanionExpression.getState().setState("idle");
+      }
     }
   }
 }

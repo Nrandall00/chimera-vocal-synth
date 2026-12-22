@@ -962,7 +962,7 @@ const ghost = ghostColors();
   : g.kind === "outer" ? (d.parts?.ears ?? 1)
   : g.kind === "spine" ? (d.parts?.spine ?? d.inner)
   : d.inner;
-      const color = g.kind === "brain" ? ghost.blueMid : feature && d.features > 1 ? V.blue : g.color;
+      const color = g.kind === "brain" ? ghost.brain : feature && d.features > 1 ? V.blue : g.color;
       for (const l of g.lines) B.line(l, l.length / 3, color, feature ? g.width * widen : g.width, { alpha: g.alpha, hot: g.hot });
     }
     B.gain = d.bone;
@@ -994,7 +994,7 @@ const ghost = ghostColors();
     line(G.inset, V.blueDim, 0.9, { alpha: 0.5 });
     line(G.skull, V.blueDim, 0.9, { close: true, alpha: 0.6 });
     B.gain = d.parts?.brain ?? d.inner;
-    line(G.brain, V.blueMid, 1.0, { close: true, alpha: 0.75 });
+    line(G.brain, ghost.brain, 1.0, { close: true, alpha: 0.75 });
     line(G.sulcus, V.blueDim, 0.9);
     B.gain = d.inner;
     line(G.nasal, V.blueMid, 1, { close: true });

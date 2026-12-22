@@ -2,6 +2,7 @@ import { V, mix } from "../ui/colors.ts";
 import { useCompanionExpression } from "./expression.ts";
 
 let currentColor = V.blue;
+let currentBrainColor = V.blueMid;
 let lastTime = performance.now();
 
 export function ghostColors() {
@@ -21,9 +22,19 @@ export function ghostColors() {
   const blend = 1 - Math.exp(-speed * dt);
 
   currentColor = mix(currentColor, target, blend);
+  // Give Ghost's brain its own thinking color.
+const brainTarget =
+  state === "thinking" ? "#c18aff" : V.blueMid;
+
+currentBrainColor = mix(
+  currentBrainColor,
+  brainTarget,
+  blend
+);
 
   return {
-    blue: currentColor,
+  brain: currentBrainColor,
+  blue: currentColor,
     blueMid: mix(currentColor, "#000000", 0.25),
     blueDim: mix(currentColor, "#000000", 0.55),
   };
