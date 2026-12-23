@@ -392,10 +392,12 @@ export async function askCompanion(message: string): Promise<string> {
 export async function commentOnScreen(
   observation: string,
   signal?: AbortSignal,
-  recentObservations: string[] = []
+  recentObservations: string[] = [],
+  onStage?: (stage: "request" | "decode" | "check" | "incomplete" | "empty" | "filtered") => void
 ): Promise<string> {
   requireMemoryOwner();
 
+  onStage?.("request");
   const response = await fetch(OLLAMA_URL, {
     method: "POST",
     headers: {
@@ -490,11 +492,24 @@ COMMUNICATION:
     );
   }
 
+  onStage?.("decode");
   const data = await response.json();
 
+  onStage?.("check");
   const reply = chatAnswer(data);
 
   if (!reply) {
+    // Diagnose only after the existing guard declines the response.
+    // Never forward the envelope, rejected content or exception text.
+    if (onStage) {
+      if (data?.done !== true || (data.done_reason && data.done_reason !== "stop")) {
+        onStage("incomplete");
+      } else if (typeof data.message?.content !== "string" || !data.message.content.trim()) {
+        onStage("empty");
+      } else {
+        onStage("filtered");
+      }
+    }
     throw new Error("Ghost returned empty commentary.");
   }
 

@@ -188,10 +188,10 @@ async function runAutomaticObservation() {
     }
 
     const commentary = await commentOnScreen(
-  description,
-  controller.signal,
-  recent.slice(-4)
-);
+      description,
+      controller.signal,
+      screenAwareness.commentaryContext(description, recent)
+    );
 
     if (
       !isActive() ||
@@ -230,47 +230,48 @@ async function askWhatGhostSees() {
   setVisionBusy(true);
   setVisionResult("");
   setScreenError("");
-  // Enter Ghost's existing thinking animation
-// while interpreting the screenshot.
-useCompanionExpression.getState().setState("thinking");
-
+  const active = () => visionRequest.current === controller &&
+    !controller.signal.aborted && screenCapture.active;
+  // Only fixed labels can reach the existing screen error UI.
+  const stages = {
+    prepare: "Ghost could not start the screen check.",
+    capture: "Ghost could not capture a frame.",
+    vision: "Ghost could not get a description from the vision model.",
+    owner: "Ghost could not confirm tab ownership for commentary.",
+    request: "The commentary request failed.",
+    decode: "Ghost could not read the commentary response.",
+    check: "Ghost could not check the commentary reply.",
+    incomplete: "The commentary response did not finish normally.",
+    empty: "The commentary response had no usable text.",
+    filtered: "No displayable text remained after the reply check.",
+    display: "Ghost could not display the observation.",
+    speech: "The observation is available, but speech encountered an error.",
+  };
+  let stage: keyof typeof stages = "prepare";
   try {
+    useCompanionExpression.getState().setState("thinking");
+    stage = "capture";
     const image = await screenCapture.captureFrame();
+    if (!active()) return;
 
-    if (controller.signal.aborted || !screenCapture.active) {
-      return;
-    }
+    stage = "vision";
+    const description = await analyzeScreen(image, controller.signal);
+    if (!active()) return;
 
-    const description = await analyzeScreen(
-      image,
-      controller.signal
+    stage = "owner";
+    const commentary = await commentOnScreen(
+      description, controller.signal, undefined, next => { stage = next; }
     );
+    if (!active()) return;
 
-    if (!controller.signal.aborted && screenCapture.active) {
-
-  // Let Ghost interpret the observation
-  // using his existing personality.
-  const commentary = await commentOnScreen(
-    description,
-    controller.signal
-  );
-
-  if (controller.signal.aborted || !screenCapture.active) {
-    return;
-  }
-
-  setVisionResult(commentary);
-
-  // Speak Ghost's conversational response.
-  useCompanionExpression.getState().setState("speaking");
-
-  await companionSpeak(commentary);
-  await waitForSpeech();
-}
+    stage = "display";
+    setVisionResult(commentary);
+    stage = "speech";
+    useCompanionExpression.getState().setState("speaking");
+    await companionSpeak(commentary);
+    await waitForSpeech();
   } catch {
-    if (!controller.signal.aborted) {
-      setScreenError("Ghost could not analyze the screenshot.");
-    }
+    if (active()) setScreenError(stages[stage]);
   } finally {
     if (visionRequest.current === controller) {
       visionRequest.current = null;
