@@ -203,12 +203,18 @@ this.group.add(this.spark);
     reducedMotion: boolean,
     scale = 1
   ): void {
+    // Stop immediately when the display suspends decorative motion.
+    if (reducedMotion) {
+      this.group.visible = false;
+      this.intensity = this.sparkDuration = 0;
+      return;
+    }
     const delta = Number.isFinite(dt)
       ? Math.max(0, Math.min(dt, 0.05))
       : 0;
 
     const target =
-      state === "thinking" && !reducedMotion
+      state === "thinking"
         ? 1
         : 0;
 

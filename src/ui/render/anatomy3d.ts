@@ -27,6 +27,7 @@ import { Beams, Poly } from "./beams3d.ts";
 import { bodyPoint, buildProfile, Gaze, jawAngle, wallX } from "./profile.ts";
 import { faceHandles, type FaceView, type ViewFlags } from "./anatomy.ts";
 import { Expression } from "./expression.ts";
+import { eyePose, type LightPose } from "../../companion/spectral.ts";
 import { ghostColors } from "../../companion/colors.ts";
 import type { AmbientPose } from "../../companion/idleMotion.ts";
 
@@ -913,12 +914,17 @@ export class Anatomy3D {
   }
 
   // ------------------------------------------------------------------ one frame
-  update(model: VoiceModel, f: HumanFrame, a: HumanArtic, tele: TelemetryMessage | null, view: ViewFlags, dt: number, ambient?: AmbientPose): void {
+  update(model: VoiceModel, f: HumanFrame, a: HumanArtic, tele: TelemetryMessage | null, view: ViewFlags, dt: number, ambient?: AmbientPose, light?: LightPose): void {
     this.clock += dt;
     const rest = this.restFor(model);
     const k = model.tract.scale;
     const face = this.face;
-    this.headPose(rest, k, ambient);
+    const spectral = this.drawing.mounted ? undefined : light;
+    this.headPose(rest, k, ambient && spectral ? {
+      x: ambient.x * spectral.drift, y: ambient.y * spectral.drift,
+      tilt: ambient.tilt * spectral.drift + spectral.tilt,
+      yaw: ambient.yaw * spectral.drift, nod: ambient.nod * spectral.drift,
+    } : ambient);
     const phi = jawAngle(model, a.jaw);
     const C = rest.condyle;
     const B = this.beams;
@@ -951,7 +957,7 @@ export class Anatomy3D {
     // ---- the fixed and jaw-carried structures, each as bright as `drawing` has it
     // (with `pop` the features' width is set apart from their brightness: bright enough to widen them would wash their colours to white)
     const d = this.drawing, pop = d.parts?.pop, widen = pop ?? Math.min(1.35, 1 + 0.45 * Math.max(0, d.features - 1));
-const ghost = ghostColors();
+    const brain = spectral?.core ?? ghostColors().brain;
     B.fade = d.fade;
     for (const g of rest.fixed) {
       const feature = g.kind === "feature";
@@ -962,7 +968,7 @@ const ghost = ghostColors();
   : g.kind === "outer" ? (d.parts?.ears ?? 1)
   : g.kind === "spine" ? (d.parts?.spine ?? d.inner)
   : d.inner;
-      const color = g.kind === "brain" ? ghost.brain : feature && d.features > 1 ? V.blue : g.color;
+      const color = g.kind === "brain" ? brain : feature && d.features > 1 ? V.blue : g.color;
       for (const l of g.lines) B.line(l, l.length / 3, color, feature ? g.width * widen : g.width, { alpha: g.alpha, hot: g.hot });
     }
     B.gain = d.bone;
@@ -994,7 +1000,7 @@ const ghost = ghostColors();
     line(G.inset, V.blueDim, 0.9, { alpha: 0.5 });
     line(G.skull, V.blueDim, 0.9, { close: true, alpha: 0.6 });
     B.gain = d.parts?.brain ?? d.inner;
-    line(G.brain, ghost.brain, 1.0, { close: true, alpha: 0.75 });
+    line(G.brain, brain, 1.0, { close: true, alpha: 0.75 });
     line(G.sulcus, V.blueDim, 0.9);
     B.gain = d.inner;
     line(G.nasal, V.blueMid, 1, { close: true });
@@ -1009,7 +1015,7 @@ const ghost = ghostColors();
     line(G.glottisWall, V.blue, 1.2, { alpha: 0.8 });
 
     B.gain = d.features;
-    this.eyes(rest, dt, widen);
+    this.eyes(rest, dt, widen, spectral);
     if (pop) {
       // the nose's ridge, from the bridge down to under its tip (the midline profile's own piece of it)
       const By = (Y: number) => bodyPoint(model)(0, Y).y, lo = By(10.9), hi = By(15.0);
@@ -1111,8 +1117,8 @@ const ghost = ghostColors();
   }
 
   // ------------------------------------------------------------------ eyes
-  private eyes(rest: Rest, dt: number, widen = 1): void {
-    const g = this.gaze, e = this.face;
+  private eyes(rest: Rest, dt: number, widen = 1, light?: LightPose): void {
+    const g = this.gaze, e = eyePose(this.face, light);
     const cam = this.eye;
     let at: { pitch: number; yaw: number } | undefined;
     if (this.gazeAtCamera) {
@@ -1125,7 +1131,7 @@ const ghost = ghostColors();
     g.update(this.clock, dt, at);
     const r = rest.eyeR;
     // where they look: forward, turned by the gaze (yaw towards +z, pitch up); into the camera, not lifted on a high note
-    const pitch = g.pitch + (at ? 0 : 1.3 * e.lookUp);
+    const pitch = g.pitch + (at ? 0 : 1.3 * this.face.lookUp);
     const d: V3 = [Math.cos(pitch) * Math.cos(g.yaw), Math.sin(pitch), Math.cos(pitch) * Math.sin(g.yaw)];
     const basis = (n: V3): [V3, V3] => {
       const up: V3 = Math.abs(n[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
@@ -1170,7 +1176,7 @@ const ghost = ghostColors();
         L.p(c[0] + 1.32 * r * Math.cos(be) * Math.cos(al), c[1] + 1.32 * r * Math.sin(be), c[2] + 1.32 * r * Math.cos(be) * Math.sin(al));
       }
       L.end();
-      const style = [[V.blueMid, 1.0, 0.35], [V.blue, 1.0, 0.9 * seen], [V.blue, 1.0, 0.7 * seen], [V.blue, 1.25, 0.95], [V.blue, 1.05, 0.75], [V.blueMid, 1.3, 0.8]] as const;
+      const style = [[V.blueMid, 1.0, 0.35], [light?.iris ?? V.blue, light ? 1.15 : 1.0, 0.9 * seen], [light?.iris ?? V.blue, 1.0, 0.7 * seen], [V.blue, 1.25, 0.95], [V.blue, 1.05, 0.75], [V.blueMid, 1.3, 0.8]] as const;
       L.lines.forEach((l, i) => this.beams.line(l, l.length / 3, style[i][0], style[i][1] * widen, { alpha: style[i][2] }));
     }
   }

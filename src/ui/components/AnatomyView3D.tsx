@@ -12,7 +12,7 @@ import { Anatomy3D } from "../render/anatomy3d.ts";
 import { Petting } from "../render/petting.ts";
 import { GhostIdleMotion, ambientFits } from "../../companion/idleMotion.ts";
 import { GhostVisualEffects } from "../../companion/ghostVisualEffects.ts";
-import type { CompanionState } from "../../companion/expression.ts";
+import { SpectralLight, motionState, type Look } from "../../companion/spectral.ts";
 import { drawReadouts } from "../render/readouts.ts";
 import { recording } from "../../song/record.ts";
 import { Glow, label } from "../render/vector.ts";
@@ -45,7 +45,7 @@ export interface HeadFeed {
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
-export function AnatomyView3D(props: { slots?: SlotsFn; info?: InfoFn; showFormants?: boolean; overlay?: OverlayFn; feed?: HeadFeed; readouts?: boolean; view?: ViewFlags; ghostMotion?: () => CompanionState }) {
+export function AnatomyView3D(props: { slots?: SlotsFn; info?: InfoFn; showFormants?: boolean; overlay?: OverlayFn; feed?: HeadFeed; readouts?: boolean; view?: ViewFlags; ghostMotion?: () => Look }) {
   const motionRef = useRef(props.ghostMotion);
   motionRef.current = props.ghostMotion;
   const feedRef = useRef<HeadFeed | undefined>(props.feed);
@@ -115,6 +115,7 @@ if (!feedRef.current && useStore.getState().mode === "speak") {
     controls.maxDistance = 220;
     // Only Ghost opts in; technical and fed heads keep their existing animation and framing.
     const motion = motionRef.current ? new GhostIdleMotion() : null;
+    const light = motion ? new SpectralLight() : null;
     const visualEffects = motion
   ? new GhostVisualEffects(r.headGroup)
   : null;
@@ -287,25 +288,19 @@ if (!feedRef.current && useStore.getState().mode === "speak") {
         const readouts = readoutsRef.current && !clean;
         if (readouts && (++fTick % 4 === 0 || formants.length === 0)) formants = m.transfer(a).formants;
         settle = Math.max(0, settle - dt);
-        const motionState = motionRef.current;
-        const ambient = motion && motionState && !feed ? motion.step(dt, {
-          state: motionState(),
-          reduced: reduced?.matches ?? false,
-          interacting: interacting || settle > 0 || tween.on,
-          framed: !clean && st.mode === "speak" && ambientFits(camera.position.distanceTo(controls.target), homeDistance, controls.target.distanceTo(posedTarget) / m.tract.scale),
-        }) : undefined;
-          r.update(m, f, a, tele, view, dt, ambient);
-
-          if (visualEffects && motionState) {
-            visualEffects.update(
-              dt,
-              motionState(),
-              reduced?.matches ?? false,
-              m.tract.scale
-            );
-          }
-
-          gl.render(r.scene, camera);
+        const look = !feed && !clean && st.mode === "speak" ? motionRef.current?.() : undefined;
+        const held = interacting || settle > 0 || tween.on;
+        const framed = !!look && ambientFits(camera.position.distanceTo(controls.target), homeDistance, controls.target.distanceTo(posedTarget) / m.tract.scale);
+        const quiet = reduced?.matches ?? false;
+        const state = motionState(look ?? "idle");
+        const ambient = motion?.step(dt, { state, reduced: quiet, interacting: held, framed });
+        const lightPose = look && light ? light.step(dt, look, quiet, held || !framed) : undefined;
+        r.update(m, f, a, tele, view, dt, look ? ambient : undefined, lightPose);
+        if (visualEffects) {
+          const suppress = quiet || held || !framed || state === "speaking";
+          visualEffects.update(dt, state, suppress, m.tract.scale);
+        }
+        gl.render(r.scene, camera);
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalCompositeOperation = "source-over";
         ctx.fillStyle = "#000";

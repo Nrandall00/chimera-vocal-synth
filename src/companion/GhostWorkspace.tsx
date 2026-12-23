@@ -3,6 +3,7 @@ import { useStore } from "../ui/store.ts";
 import { AnatomyView } from "../ui/components/AnatomyView.tsx";
 import { speakingNow } from "../ui/speech.ts";
 import { useCompanionExpression } from "./expression.ts";
+import { displayLook, previews, type Preview } from "./spectral.ts";
 import { CompanionChat } from "./CompanionChat.tsx";
 import { CaptureDevice, deviceStatus } from "./devices.ts";
 import "./ghost.css";
@@ -10,10 +11,6 @@ import popupCss from "./ghost.css?inline";
 
 const AnatomyView3D = lazy(() => import("../ui/components/AnatomyView3D.tsx").then((m) => ({ default: m.AnatomyView3D })));
 const cleanView = { pressure: false, particles: false, grid: false, calipers: false };
-// Read in the render loop, not a React effect dependency. The physical speech plan can still
-// be sounding even if the companion's conversation status has already returned to idle.
-const ghostMotionState = () => speakingNow() ? "speaking" : useCompanionExpression.getState().state;
-
 type TechnicalProps = { onGhost: () => void; controls?: ReactNode };
 type Popup = { win: Window; doc: Document; onHide: () => void };
 
@@ -164,6 +161,12 @@ function GhostDisplay({ onTechnical, detached, onFocusControls, controls, microp
   controls?: ReactNode; microphone: CaptureDevice; camera: CaptureDevice;
 }) {
   const state = useCompanionExpression((s) => s.state);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  // Never drive the shared expression store from a preview.
+  useEffect(() => useCompanionExpression.subscribe((next) => {
+    if (next.state !== "idle") setPreview(null);
+  }), []);
+  const readLook = () => displayLook(useCompanionExpression.getState().state, speakingNow(), preview);
   const [threeD, setThreeD] = useState(true);
   const started = useStore((s) => s.started);
   const starting = useStore((s) => s.starting);
@@ -179,38 +182,17 @@ function GhostDisplay({ onTechnical, detached, onFocusControls, controls, microp
           <p role="status" className={`ghost-state ghost-state-${state}`}>{state}</p>
         </div>
         {import.meta.env.DEV && (
-  <div
-    className="ghost-animation-preview"
-    aria-label="Animation preview controls"
-  >
-    <button
-      type="button"
-      onClick={() =>
-        useCompanionExpression.getState().setState("thinking")
-      }
-    >
-      Preview Thinking
-    </button>
-
-    <button
-      type="button"
-      onClick={() =>
-        useCompanionExpression.getState().setState("curious")
-      }
-    >
-      Preview Curious
-    </button>
-
-    <button
-      type="button"
-      onClick={() =>
-        useCompanionExpression.getState().setState("idle")
-      }
-    >
-      Return to Idle
-    </button>
-  </div>
-)}
+          <div className="ghost-animation-preview" role="group" aria-label="Animation preview controls">
+            <span>Visual preview</span>
+            {previews.map((look) => (
+              <button key={look} type="button" className="ghost-button"
+                aria-label={`Preview ${look[0].toUpperCase() + look.slice(1)}`}
+                aria-pressed={preview === look} disabled={state !== "idle"}
+                onClick={() => setPreview(look)}>{look}</button>
+            ))}
+            <button type="button" className="ghost-button" onClick={() => setPreview(null)}>Return to Idle</button>
+          </div>
+        )}
         <div className="ghost-actions">
           {!started && <button type="button" className="ghost-button" disabled={starting} onClick={() => void start()}>{starting ? "Starting voice…" : "Enable voice"}</button>}
           <button type="button" className="ghost-button" onClick={() => setThreeD((v) => !v)}>{threeD ? "Switch to 2D" : "Switch to 3D"}</button>
@@ -222,7 +204,7 @@ function GhostDisplay({ onTechnical, detached, onFocusControls, controls, microp
       <section aria-label="Ghost live vocal anatomy" className="ghost-head">
         <div className="ghost-head-canvas">
           <Suspense fallback={<p role="status">Loading anatomy…</p>}>
-            {threeD ? <AnatomyView3D readouts={false} view={cleanView} ghostMotion={ghostMotionState} /> : <AnatomyView />}
+            {threeD ? <AnatomyView3D readouts={false} view={cleanView} ghostMotion={readLook} /> : <AnatomyView ghostMotion={readLook} />}
           </Suspense>
         </div>
         <p className="ghost-device-summary">Microphone: {deviceStatus(micState)} · Camera: {deviceStatus(camState)}</p>

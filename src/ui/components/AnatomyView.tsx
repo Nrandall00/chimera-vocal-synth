@@ -1,3 +1,4 @@
+import { SpectralLight, type Look } from "../../companion/spectral.ts";
 import { useEffect, useRef, useState } from "react";
 import { recording } from "../../song/record.ts";
 import { AnatomyRenderer, type FaceView, type HandleId, type Slot } from "../render/anatomy.ts";
@@ -49,7 +50,9 @@ export const articulatorSlots: SlotsFn = (m, a, f, formants) => [
   f.velumPort > 0.02 ? { label: "Soft palate", value: f.velumPort.toFixed(2), unit: "cm²", color: V.white } : { label: "Soft palate", value: "Shut", color: V.white },
 ];
 
-export function AnatomyView(props: { slots?: SlotsFn; info?: InfoFn; showFormants?: boolean; overlay?: OverlayFn }) {
+export function AnatomyView(props: { ghostMotion?: () => Look; slots?: SlotsFn; info?: InfoFn; showFormants?: boolean; overlay?: OverlayFn }) {
+  const motionRef = useRef(props.ghostMotion);
+  motionRef.current = props.ghostMotion;
   const overlayRef = useRef<OverlayFn | undefined>(props.overlay);
   overlayRef.current = props.overlay;
   const formantsRef = useRef(props.showFormants ?? true);
@@ -85,6 +88,8 @@ export function AnatomyView(props: { slots?: SlotsFn; info?: InfoFn; showFormant
     const ctx = canvas.getContext("2d")!;
     const wrap = wrapRef.current!;
     const r = new AnatomyRenderer();
+    const light = motionRef.current ? new SpectralLight() : null;
+    const reduced = light ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
     const glow = new Glow();
     rendererRef.current = r;
     let w = 0, h = 0, dpr = 1;
@@ -127,7 +132,9 @@ export function AnatomyView(props: { slots?: SlotsFn; info?: InfoFn; showFormant
         cssScale(ctx, w, h);
         const view = clean ? { ...st.view, calipers: false, grid: false } : st.view;
         const canEdit = interactiveRef.current;
-        r.draw(ctx, m, f, a, tele, view, { hover: canEdit ? hoverRef.current : null, drag: canEdit ? (dragRef.current?.id ?? null) : null, showHandles: canEdit, dt, formants: formantsRef.current && !clean ? formants : [], slots: clean ? [] : slotsRef.current(m, a, f, formants, tele), info: clean ? [] : info.map((s) => s.toUpperCase()) });
+        const look = !clean && st.mode === "speak" ? motionRef.current?.() : undefined;
+        const lightPose = look && light ? light.step(dt, look, !!reduced?.matches, !!dragRef.current) : undefined;
+        r.draw(ctx, m, f, a, tele, view, { lightPose, hover: canEdit ? hoverRef.current : null, drag: canEdit ? (dragRef.current?.id ?? null) : null, showHandles: canEdit, dt, formants: formantsRef.current && !clean ? formants : [], slots: clean ? [] : slotsRef.current(m, a, f, formants, tele), info: clean ? [] : info.map((s) => s.toUpperCase()) });
         overlayRef.current?.(ctx, r, m, f, a, { w, h, dt });
         glow.apply(canvas, ctx, dpr);
       }

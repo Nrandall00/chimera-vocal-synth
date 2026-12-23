@@ -18,6 +18,7 @@ import { beam, beamPts, chaikin, dot, handle, label, ring, seg, type Pt } from "
 import { buildProfile, Gaze, jawFn, VIEW, type Profile } from "./profile.ts";
 import { drawReadouts, type Slot } from "./readouts.ts";
 import { Expression } from "./expression.ts";
+import { eyePose, type LightPose } from "../../companion/spectral.ts";
 import { ghostColors } from "../../companion/colors.ts";
 
 export type { Slot } from "./readouts.ts";
@@ -97,7 +98,7 @@ const smoothstep = (a: number, b: number, x: number): number => {
  * notes; the lids, two arcs over the front of the eyeball, meet when the eye blinks or closes on a
  * long note, and open wide on a high one.
  */
-export function eyeFeatures(c: Vec, k: number, e: Expression): { pts: Vec[]; w: number; alpha: number }[] {
+export function eyeFeatures(c: Vec, k: number, e: Pick<Expression, "brow" | "lid">): { pts: Vec[]; w: number; alpha: number }[] {
   const rx = 1.22 * k, ry = 1.08 * k;
   const arc = (a0: number, a1: number): Vec[] => {
     const o: Vec[] = [];
@@ -242,25 +243,25 @@ export class AnatomyRenderer {
     a: HumanArtic,
     tele: TelemetryMessage | null,
     view: ViewFlags,
-    opts: { hover: HandleId | null; drag: HandleId | null; showHandles?: boolean; dt: number; formants: number[]; slots: Slot[]; info: string[] },
+    opts: { lightPose?: LightPose; hover: HandleId | null; drag: HandleId | null; showHandles?: boolean; dt: number; formants: number[]; slots: Slot[]; info: string[] },
   ): void {
     this.clock += opts.dt;
     const G = this.geometry(model, f, a);
-const ghost = ghostColors();
+    const eyes = eyePose(this.face, opts.lightPose);
     const pts = (v: Vec[]) => v.map((p) => this.P(p));
     const line = (v: Vec[], color: string, w: number, o: { alpha?: number; hot?: boolean; close?: boolean } = {}) => beamPts(ctx, pts(v), color, w, o);
 
     // deep structures, dim blue
     line(G.inset, V.blueDim, 0.9, { alpha: 0.9 });
     line(G.skull, V.blueDim, 0.9, { close: true });
-    line(G.brain, ghost.blueMid, 1.1, { close: true });
+    line(G.brain, opts.lightPose?.core ?? ghostColors().blueMid, 1.1, { close: true });
     line(G.sulcus, V.blueDim, 0.9);
     line(G.eye, V.blueMid, 1.1);
     const k = model.tract.scale;
     const bulge = puffProfile(f, k, this.face.puff);
     const puffed = (v: Vec[]) => (bulge ? v.map(bulge) : v);
-    line(this.lens(G.eyeC, k, opts.dt), V.blueDim, 0.9, { alpha: 1 - smoothstep(0.45, 0.9, this.face.lid) });
-    for (const l of eyeFeatures(G.eyeC, k, this.face)) line(l.pts, V.blue, l.w, { alpha: l.alpha });
+    line(this.lens(G.eyeC, k, opts.dt), V.blueDim, 0.9, { alpha: 1 - smoothstep(0.45, 0.9, eyes.lid) });
+    for (const l of eyeFeatures(G.eyeC, k, eyes)) line(l.pts, opts.lightPose?.iris ?? V.blue, l.w, { alpha: l.alpha });
     for (const v of G.vertebrae) line(v, V.blueDim, 1);
     line(G.cords[0], V.blueDim, 0.8, { alpha: 0.8 });
     line(G.cords[1], V.blueDim, 0.8, { alpha: 0.6 });
