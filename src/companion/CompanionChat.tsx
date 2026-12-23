@@ -39,6 +39,7 @@ export function CompanionChat({ target, detached, notice, onDetach, onDock, micr
 );
 
 const [autoAwareness, setAutoAwareness] = useState(false);
+  const screenNote = useSyncExternalStore(screenAwareness.subscribe, screenAwareness.getNote);
 
   const [screenStatus, setScreenStatus] =
     useState<"off" | "requesting" | "active">("off");
@@ -150,8 +151,6 @@ async function runAutomaticObservation() {
   setVisionBusy(true);
 
   try {
-    useCompanionExpression.getState().setState("thinking");
-
     // Capture the current screen.
     const image = await screenCapture.captureFrame();
 
@@ -202,15 +201,8 @@ async function runAutomaticObservation() {
       return;
     }
 
-    screenAwareness.markComment();
-
-    setVisionResult(commentary);
-
-    useCompanionExpression.getState().setState("speaking");
-
-    await companionSpeak(commentary);
-    await waitForSpeech();
-
+    // Background observations never own the voice, expression or manual reply.
+    screenAwareness.markComment(commentary);
   } catch {
     if (isActive()) {
       screenAwareness.stop();
@@ -221,13 +213,6 @@ async function runAutomaticObservation() {
     if (visionRequest.current === controller) {
       visionRequest.current = null;
       setVisionBusy(false);
-
-      if (
-        !inFlight.current &&
-        !speakingNow()
-      ) {
-        useCompanionExpression.getState().setState("idle");
-      }
     }
   }
 }
@@ -431,9 +416,10 @@ function stopScreenSharing() {
 
   <p className="ghost-note">
     Share a screen, window or tab. Capture Test Frame shows a preview only.
-    Choose “What do you see?” to send one frame to local Ollama.
+    Choose “What do you see?” to send one frame to local Ollama and hear a reply.
     Auto Awareness sends frames to local Ollama every {SCREEN_CHECK_INTERVAL / 1000} seconds
-    when available. Ghost can speak aloud in either mode.
+    when available. It quietly keeps one note about a possible change.
+    Turning Auto Awareness off clears that note.
     Stop Sharing clears the preview, commentary and temporary observations.
   </p>
 
@@ -497,6 +483,14 @@ function stopScreenSharing() {
       ? "Disable Auto Awareness"
       : "Enable Auto Awareness"}
   </button>
+)}
+
+{screenStatus === "active" && autoAwareness && screenNote && (
+  <details className="ghost-reply" aria-live="off">
+    <summary>Latest screen note</summary>
+    <p className="ghost-note">From an earlier check. The screen may have changed.</p>
+    <p>{screenNote}</p>
+  </details>
 )}
 
   {screenPreview && screenStatus === "active" && (

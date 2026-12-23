@@ -13,6 +13,22 @@ export class ScreenAwareness {
   private observations: string[] = [];
   private enabled = false;
 
+  // One volatile note per controller, shared by docked and detached controls.
+  private note = "";
+  private readonly listeners = new Set<() => void>();
+
+  readonly getNote = () => this.note;
+  readonly subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
+  private setNote(text: string): void {
+    if (this.note === text) return;
+    this.note = text;
+    for (const listener of this.listeners) listener();
+  }
+
   start(): void {
     this.enabled = true;
   }
@@ -20,6 +36,7 @@ export class ScreenAwareness {
   stop(): void {
     this.enabled = false;
     this.observations = [];
+    this.setNote("");
   }
 
   get active(): boolean {
@@ -78,7 +95,9 @@ export class ScreenAwareness {
     );
   }
 
-  markComment(): void {
+  markComment(commentary?: string): void {
+    if (!this.enabled) return;
     this.lastCommentTime = Date.now();
+    if (commentary?.trim()) this.setNote(commentary.trim());
   }
 }
