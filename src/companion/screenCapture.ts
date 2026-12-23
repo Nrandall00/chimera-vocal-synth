@@ -17,7 +17,7 @@ export class ScreenCapture {
       );
   }
 
-  async start(): Promise<void> {
+  async start(onEnded?: () => void): Promise<void> {
     if (this.active) return;
     const token = ++this.generation;
 
@@ -55,6 +55,7 @@ export class ScreenCapture {
     track.addEventListener("ended", () => {
       if (this.stream === stream) {
         this.stop();
+        onEnded?.();
       }
     });
 

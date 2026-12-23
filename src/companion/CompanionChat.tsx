@@ -33,6 +33,7 @@ export function CompanionChat({ target, detached, notice, onDetach, onDock, micr
   const companionState = useCompanionExpression((s) => s.state);
   // Screen awareness controls
   const [screenCapture] = useState(() => new ScreenCapture());
+  const shareSession = useRef(0);
   const [screenAwareness] = useState(
   () => new ScreenAwareness()
 );
@@ -69,44 +70,43 @@ const [autoAwareness, setAutoAwareness] = useState(false);
   }, []);
 
   useEffect(() => {
-  return () => {
-    screenAwareness.stop();
-    visionRequest.current?.abort();
-    screenCapture.stop();
-  };
-}, [screenCapture, screenAwareness]);
-
+    // Reconcile retained React state after a development effect restart.
+    if (!screenCapture.active) stopScreenSharing();
+    return () => {
+      ++shareSession.current;
+      screenAwareness.stop();
+      visionRequest.current?.abort();
+      visionRequest.current = null;
+      screenCapture.stop();
+    };
+  }, [screenCapture, screenAwareness]);
 
   async function startScreenSharing() {
-  setScreenError("");
-  setScreenStatus("requesting");
-
-  try {
-    await screenCapture.start();
-
-    setScreenStatus(
-      screenCapture.active ? "active" : "off"
-    );
-  } catch (err) {
-    setScreenStatus("off");
-
-    if (err instanceof Error && err.name === "NotAllowedError") {
-      setScreenError("Screen sharing was cancelled or denied.");
-    } else {
-      setScreenError(
-        err instanceof Error ? err.message : "Screen sharing failed."
-      );
+    const session = ++shareSession.current;
+    setScreenError("");
+    setScreenStatus("requesting");
+    try {
+      await screenCapture.start(() => {
+        if (session === shareSession.current) stopScreenSharing();
+      });
+      if (session !== shareSession.current) return;
+      if (!screenCapture.active) return stopScreenSharing();
+      setScreenStatus("active");
+    } catch {
+      if (session !== shareSession.current) return;
+      stopScreenSharing();
+      setScreenError("Screen sharing was cancelled, denied or unavailable.");
     }
   }
-}
 
 useEffect(() => {
   if (!autoAwareness || screenStatus !== "active") {
     return;
   }
 
+  const session = shareSession.current;
   const timer = window.setInterval(() => {
-    if (screenAwareness.active) {
+    if (session === shareSession.current && screenAwareness.active) {
       void runAutomaticObservation();
     }
   }, SCREEN_CHECK_INTERVAL);
@@ -123,6 +123,7 @@ function toggleAutoAwareness() {
   } else {
     if (!screenCapture.active) return;
 
+    setScreenError("");
     screenAwareness.start();
     setAutoAwareness(true);
   }
@@ -133,7 +134,6 @@ async function runAutomaticObservation() {
     !screenCapture.active ||
     visionRequest.current ||
     inFlight.current ||
-    busy ||
     speakingNow()
   ) {
     return;
@@ -164,10 +164,6 @@ async function runAutomaticObservation() {
     );
 
     if (!isActive()) return;
-    console.debug(
-  "[Ghost Screen Observation]",
-  description
-);
 
     // Compare against the previous observation.
     const recent = screenAwareness.getRecentObservations();
@@ -215,9 +211,11 @@ async function runAutomaticObservation() {
     await companionSpeak(commentary);
     await waitForSpeech();
 
-  } catch (err) {
-    if (!controller.signal.aborted) {
-      console.warn("Automatic observation failed:", err);
+  } catch {
+    if (isActive()) {
+      screenAwareness.stop();
+      setAutoAwareness(false);
+      setScreenError("Auto Awareness stopped after an error. Screen sharing is still on.");
     }
   } finally {
     if (visionRequest.current === controller) {
@@ -284,13 +282,9 @@ useCompanionExpression.getState().setState("thinking");
   await companionSpeak(commentary);
   await waitForSpeech();
 }
-  } catch (err) {
+  } catch {
     if (!controller.signal.aborted) {
-      setScreenError(
-        err instanceof Error
-          ? err.message
-          : "Ghost could not analyze the screenshot."
-      );
+      setScreenError("Ghost could not analyze the screenshot.");
     }
   } finally {
     if (visionRequest.current === controller) {
@@ -309,32 +303,27 @@ useCompanionExpression.getState().setState("thinking");
   }
 }
 async function testScreenCapture() {
+  const session = shareSession.current;
   try {
     setScreenError("");
-
     const image = await screenCapture.captureFrame();
-
-    if (!screenCapture.active) return;
-
-    setScreenPreview(image);
-  } catch (err) {
-    setScreenError(
-      err instanceof Error
-        ? err.message
-        : "Screenshot capture failed."
-    );
+    if (session === shareSession.current && screenCapture.active) setScreenPreview(image);
+  } catch {
+    if (session === shareSession.current) setScreenError("Screenshot capture failed.");
   }
 }
 
 function stopScreenSharing() {
+  ++shareSession.current;
   screenAwareness.stop();
-setAutoAwareness(false);
-
-  visionRequest.current?.abort();
+  setAutoAwareness(false);
+  const request = visionRequest.current;
+  request?.abort();
   visionRequest.current = null;
-
   screenCapture.stop();
-
+  if (request && !inFlight.current && !speakingNow()) {
+    useCompanionExpression.getState().setState("idle");
+  }
   setScreenStatus("off");
   setScreenError("");
   setScreenPreview("");
@@ -441,9 +430,11 @@ setAutoAwareness(false);
   <h3>Screen Awareness</h3>
 
   <p className="ghost-note">
-    Share a monitor or window with Ghost.
-    Screen understanding is not enabled yet.
-    No screenshots are saved or sent anywhere.
+    Share a screen, window or tab. Capture Test Frame shows a preview only.
+    Choose “What do you see?” to send one frame to local Ollama.
+    Auto Awareness sends frames to local Ollama every {SCREEN_CHECK_INTERVAL / 1000} seconds
+    when available. Ghost can speak aloud in either mode.
+    Stop Sharing clears the preview, commentary and temporary observations.
   </p>
 
   <div className="ghost-device-row">
@@ -452,7 +443,7 @@ setAutoAwareness(false);
 
       <p role="status" className="ghost-note">
         {screenStatus === "active"
-          ? "Screen sharing active"
+          ? autoAwareness ? "Sharing · Auto Awareness on" : "Sharing · Auto Awareness off"
           : screenStatus === "requesting"
             ? "Waiting for screen selection"
             : "Screen sharing off"}
@@ -499,6 +490,7 @@ setAutoAwareness(false);
   <button
     type="button"
     className="ghost-button"
+    aria-pressed={autoAwareness}
     onClick={toggleAutoAwareness}
   >
     {autoAwareness
