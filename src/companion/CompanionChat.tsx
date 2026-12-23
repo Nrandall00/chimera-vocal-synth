@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { askCompanion, commentOnScreen } from "./brain.ts";
+import { speechText } from "./ghostReply.ts";
+import { askCompanion, commentOnScreen, startNewConversation } from "./brain.ts";
 import { companionSpeak } from "./voice.ts";
 import { useCompanionExpression } from "./expression.ts";
 import { speakingNow } from "../ui/speech.ts";
@@ -340,6 +341,20 @@ setAutoAwareness(false);
   setVisionResult("");
   setVisionBusy(false);
 }
+  function newConversation() {
+    if (busy || inFlight.current || !memoryOwnership.canWrite()) return;
+    const owner = target?.ownerDocument.defaultView;
+    if (!owner?.confirm("Clear recent chat, the current draft and reply? Saved memories, pending suggestions and evaluation jobs will stay. This cannot be undone.")) return;
+    try {
+      startNewConversation();
+      setMessage("");
+      setReply("");
+      setError("");
+    } catch {
+      setError("Could not clear recent chat. Check browser storage and tab ownership.");
+    }
+  }
+
   async function sendMessage() {
     const text = message.trim();
     if (!text || inFlight.current || !memoryOwnership.canWrite()) return;
@@ -350,12 +365,20 @@ setAutoAwareness(false);
     setReply("");
 
     try {
+      const started = performance.now();
       const response = await askCompanion(text);
+      const ready = performance.now();
       if (!response) throw new Error("The AI returned an empty response.");
       setReply(response);
       useCompanionExpression.getState().setState("speaking");
 
-      await companionSpeak(response);
+      await companionSpeak(speechText(text, response));
+      if (import.meta.env?.DEV) {
+        console.debug("Ghost timing (ms)", {
+          reply: Math.round(ready - started),
+          speechCall: Math.round(performance.now() - ready),
+        });
+      }
       await waitForSpeech();
 
       useCompanionExpression.getState().setState("idle");
@@ -397,6 +420,9 @@ setAutoAwareness(false);
         <div className="ghost-actions">
           <button className="ghost-button ghost-primary" type="submit" disabled={!canWrite || busy || !message.trim()}>
             {busy ? (companionState === "speaking" ? "Speaking…" : "Thinking…") : "Ask Ghost"}
+          </button>
+          <button type="button" className="ghost-button" disabled={!canWrite || busy} onClick={newConversation}>
+            New conversation
           </button>
           <span className="ghost-note">Ctrl / Cmd + Enter</span>
         </div>

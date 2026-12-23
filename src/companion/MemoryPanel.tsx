@@ -1,3 +1,4 @@
+import { profileRows, saveProfile } from "./profileImport.ts";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { getPendingMemories, approveMemory, rejectMemory, PENDING_KEY, type PendingMemory } from "./pendingMemories.ts";
 import { getMemories, updateMemory, deleteMemory, MEMORY_KEY, type GhostMemory } from "./memory.ts";
@@ -24,6 +25,23 @@ export function MemoryPanel({ open, onOpen, review, onReview, canWrite }: {
   const pending = useMemo(() => readSafely(getPendingMemories), [version]);
   const saved = useMemo(() => readSafely(getMemories), [version]);
   const queue = useSyncExternalStore(memoryQueue.subscribe, memoryQueue.getSnapshot);
+  const [draft, setDraft] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [feedback, setFeedback] = useState("");
+  const rows = profileRows(draft, [...saved.items, ...pending.items]);
+  const chosen = rows.filter(row => !row.reason && selected.includes(row.content));
+  const locked = !canWrite || !!review || !!saved.error || !!pending.error;
+  function importSelected() {
+    if (locked || !chosen.length) return;
+    try {
+      saveProfile(chosen.map(row => row.content));
+      setFeedback("Saved " + chosen.length + " selected memories.");
+      setDraft("");
+      setSelected([]);
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : "Could not save memories.");
+    }
+  }
   const [exportError, setExportError] = useState("");
 
   useEffect(() => {
@@ -111,6 +129,30 @@ export function MemoryPanel({ open, onOpen, review, onReview, canWrite }: {
       <p role="status" className="ghost-note">{canWrite ? `Memory evaluation: ${active} unfinished, ${failed.length} need attention.` : "Memory evaluation is disabled in this tab."}</p>
       {queue.storageError && <p role="alert" className="ghost-error">{queue.storageError}</p>}
       <div id="ghost-memory-content" hidden={!open}>
+        <details className="ghost-memory-item">
+          <summary>Import profile</summary>
+          <p>Paste one fact per line. Check only facts you want saved. Editing clears the selection.</p>
+          <textarea aria-label="Profile facts" rows={5} maxLength={16000}
+            style={{width:"100%", boxSizing:"border-box"}}
+            value={draft} onChange={e => {
+              setDraft(e.target.value); setSelected([]); setFeedback("");
+            }} />
+          {rows.map(({content, reason}, index) => (
+            <label key={index} style={{display:"block", marginBlock:10, overflowWrap:"anywhere"}}>
+              <input type="checkbox" style={{width:"auto"}} disabled={locked || !!reason}
+                checked={!reason && selected.includes(content)}
+                onChange={e => {
+                  const checked = e.target.checked;
+                  setSelected(prev => checked ? [...prev, content] : prev.filter(x => x !== content));
+                }} /> {content} {reason && <strong>({reason})</strong>}
+            </label>
+          ))}
+          <button type="button" className="ghost-button ghost-primary"
+            disabled={locked || !chosen.length} onClick={importSelected}>
+            Save selected ({chosen.length})
+          </button>
+          <p role="status">{feedback}</p>
+        </details>
         <h3>Evaluation queue</h3>
         <p className="ghost-note">Facts are evaluated in the background. Nothing automatic becomes a saved memory without your review.</p>
         {queue.storageError && <button type="button" className="ghost-button" disabled={!canWrite} onClick={memoryQueue.retryStorage}>Retry queue storage</button>}
